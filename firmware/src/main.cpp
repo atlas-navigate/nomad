@@ -1,0 +1,175 @@
+// NOMAD on the ESP32-P4: connects the portable core (../core) to the screen, card, GPS, mesh radio and Wi-Fi.
+// Compiles for the ESP32-P4, but NOT YET RUN ON HARDWARE. The core is tested on a PC (see ../../sim); this file is the bring-up work.
+#include <Arduino.h>
+#include <ESPmDNS.h>
+#include <LittleFS.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <esp_heap_caps.h>
+#include <mbedtls/base64.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/ssl.h>
+#include <mutex>
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/sdmmc_host.h"
+#include "driver/uart.h"
+#include "miniz.h"
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#include "sdmmc_cmd.h"
+#include "../core/app.h"
+#include "../core/radio_line.h"
+#include "../core/chachapoly.h"
+#include "../core/ublox.h"
+#include "pins.h"
+extern "C" {
+#include "board_p4.h"
+}
+using namespace nomad;
+SET_LOOP_TASK_STACK_SIZE(32 * 1024);                                          // routing, drawing and the compass setup all run in loop()
+
+static void *psram(size_t n) { return heap_caps_aligned_alloc(128, (n + 127) & ~size_t(127), MALLOC_CAP_SPIRAM); }
+
+// ---------------------------------------------------------------- gzip (miniz)
+namespace nomad {
+bool gunzip(const uint8_t *in, size_t n, std::vector<uint8_t> &out, size_t maxOut) {
+  if (n < 18 || in[0] != 0x1F || in[1] != 0x8B || in[2] != 8) return false;
+  uint8_t fl = in[3]; size_t p = 10; if (fl & 4) p += 2 + in[p] + (in[p + 1] << 8); if (fl & 8) while (p < n && in[p++]); if (fl & 16) while (p < n && in[p++]); if (fl & 2) p += 2; if (p + 8 >= n) return false;
+  uint32_t size; memcpy(&size, in + n - 4, 4); if (!size || size > maxOut) return false; out.resize(size);
+  tinfl_decompressor *d = (tinfl_decompressor *)malloc(sizeof(tinfl_decompressor)); if (!d) return false; tinfl_init(d); size_t il = n - p - 8, ol = size;
+  tinfl_status s = tinfl_decompress(d, in + p, &il, out.data(), out.data(), &ol, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF); free(d); return s == TINFL_STATUS_DONE && ol == size;
+}
+}
+
+// ---------------------------------------------------------------- microSD, raw sectors
+static sdmmc_card_t sd; static uint8_t *sdBuf; static std::mutex sdLock; static uint32_t sdStart = 0; constexpr size_t SD_BUF = 64 * 1024;
+static bool sdRead(uint64_t off, void *dst, size_t n) {
+  std::lock_guard<std::mutex> g(sdLock); uint8_t *d = (uint8_t *)dst;
+  while (n) { uint32_t in = off % 512; size_t m = std::min<size_t>(n, SD_BUF - in), sec = (in + m + 511) / 512; bool ok = false; for (int t = 0; t < 3 && !ok; t++) ok = sdmmc_read_sectors(&sd, sdBuf, sdStart + off / 512, sec) == ESP_OK; if (!ok) return false; memcpy(d, sdBuf + in, m); d += m; off += m; n -= m; }
+  return true;
+}
+static bool sdBegin() {
+  static sd_pwr_ctrl_handle_t pwr; sd_pwr_ctrl_ldo_config_t ldo = {.ldo_chan_id = 4}; if (sd_pwr_ctrl_new_on_chip_ldo(&ldo, &pwr) != ESP_OK) return false;
+  sdBuf = (uint8_t *)heap_caps_aligned_alloc(128, SD_BUF, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA); if (!sdBuf) return false;
+  sdmmc_host_t h = SDMMC_HOST_DEFAULT(); h.slot = SDMMC_HOST_SLOT_0; h.max_freq_khz = SDMMC_FREQ_HIGHSPEED; h.pwr_ctrl_handle = pwr;
+  sdmmc_slot_config_t s = SDMMC_SLOT_CONFIG_DEFAULT(); s.width = 4; s.clk = GPIO_NUM_43; s.cmd = GPIO_NUM_44; s.d0 = GPIO_NUM_39; s.d1 = GPIO_NUM_40; s.d2 = GPIO_NUM_41; s.d3 = GPIO_NUM_42; s.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+  sdmmc_host_init(); if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_0, &s) != ESP_OK || sdmmc_card_init(&h, &sd) != ESP_OK) return false;
+  uint8_t mbr[512]; sdStart = 0; if (!sdRead(0, mbr, 512) || mbr[510] != 0x55 || mbr[511] != 0xAA) return false; for (int i = 0; i < 4; i++) { const uint8_t *e = mbr + 446 + 16 * i; if (e[4] == 0xDA) { memcpy(&sdStart, e + 8, 4); return true; } } return false;
+}
+
+// ---------------------------------------------------------------- shared objects
+static Router router; static TileMap tiles; static MeshClient meshc; static App *app; static Nmea nmea; static Preferences prefs;
+static HardwareSerial GpsPort(1), MeshPort(2); static std::mutex linkLock; static AtlasLink *link_;
+struct ToMesh { uint32_t to; std::string d; }; static std::vector<ToMesh> outMesh; static std::vector<std::pair<uint32_t, std::string>> inMesh; static volatile int pairAsk = 0; static Status fromLink; static std::string linkToast; static bool linkNews = false;   // 1 pair, 2 forget
+static uint32_t idleAt = 0; static bool screenOn = true; 
+static uint32_t unixAt(uint32_t base, uint32_t ms) { return base ? base + ms / 1000 : 0; }
+
+// ---------------------------------------------------------------- HTTPS with ATLAS's pinned key
+static std::string b64url(const uint8_t *d, size_t n) { uint8_t o[64]; size_t l = 0; mbedtls_base64_encode(o, sizeof o, &l, d, n); std::string s((char *)o, l); for (auto &c : s) if (c == '+') c = '-'; else if (c == '/') c = '_'; while (!s.empty() && s.back() == '=') s.pop_back(); return s; }
+static Http https(const std::string &ip, const char *method, const std::string &path, const std::string &body, const std::string &bearer, const std::string &pin, uint32_t timeout) {
+  Http r; mbedtls_net_context net; mbedtls_ssl_context ssl; mbedtls_ssl_config conf; static mbedtls_entropy_context ent; static mbedtls_ctr_drbg_context rng; static bool seeded = false; if (!seeded) { mbedtls_entropy_init(&ent); mbedtls_ctr_drbg_init(&rng); if (mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &ent, (const uint8_t *)"nomad", 5)) return r; seeded = true; }
+  mbedtls_net_init(&net); mbedtls_ssl_init(&ssl); mbedtls_ssl_config_init(&conf); uint32_t t0 = millis();
+  do {
+    { WiFiClient probe; if (!probe.connect(ip.c_str(), 443, std::min<uint32_t>(timeout, 3000))) break; probe.stop(); }      // fails fast when nobody is there
+    if (mbedtls_net_connect(&net, ip.c_str(), "443", MBEDTLS_NET_PROTO_TCP) || mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT)) break;
+    mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);                                                          // identity is checked below, against the pin, before anything is sent
+    mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &rng); mbedtls_ssl_conf_read_timeout(&conf, timeout); if (mbedtls_ssl_setup(&ssl, &conf)) break; mbedtls_ssl_set_hostname(&ssl, nullptr); mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, nullptr, mbedtls_net_recv_timeout);
+    int e; while ((e = mbedtls_ssl_handshake(&ssl)) == MBEDTLS_ERR_SSL_WANT_READ || e == MBEDTLS_ERR_SSL_WANT_WRITE) {} if (e) break;
+    const mbedtls_x509_crt *crt = mbedtls_ssl_get_peer_cert(&ssl); if (!crt) break; uint8_t sum[32]; mbedtls_sha256(crt->pk_raw.p, crt->pk_raw.len, sum, 0); std::string got = b64url(sum, 32); if (!pin.empty() && got != pin) { log_w("ATLAS key mismatch: refused"); break; } if (pin.empty() && !bearer.empty()) break;      // never send the token to an unpinned peer
+    std::string q = std::string(method) + " " + path + " HTTP/1.1\r\nHost: " + ip + "\r\nConnection: close\r\n"; if (!bearer.empty()) q += "Authorization: Bearer " + bearer + "\r\n"; if (!body.empty()) q += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n"; else if (*method == 'P') q += "Content-Length: 0\r\n"; q += "\r\n" + body;
+    size_t w = 0; while (w < q.size()) { int k = mbedtls_ssl_write(&ssl, (const uint8_t *)q.data() + w, q.size() - w); if (k <= 0) break; w += k; } if (w < q.size()) break;
+    std::string a; uint8_t b[1024]; while (a.size() < 65536 && millis() - t0 < timeout + 5000) { int k = mbedtls_ssl_read(&ssl, b, sizeof b); if (k <= 0) break; a.append((char *)b, k); } size_t h = a.find("\r\n\r\n"); if (h == std::string::npos || a.size() < 12) break; r.status = atoi(a.c_str() + 9); r.body = a.substr(h + 4);
+    if (a.substr(0, h).find("chunked") != std::string::npos) { std::string o; size_t p = 0; while (p < r.body.size()) { size_t n = strtoul(r.body.c_str() + p, nullptr, 16); p = r.body.find("\r\n", p); if (!n || p == std::string::npos) break; o += r.body.substr(p + 2, n); p += n + 4; } r.body = o; }
+  } while (false);
+  mbedtls_ssl_free(&ssl); mbedtls_ssl_config_free(&conf); mbedtls_net_free(&net); return r;
+}
+static bool aead(const std::string &k, const std::string &n, const std::string &a, const std::string &in, std::string &out, bool seal) { return chachapoly(k, n, a, in, out, seal); }
+
+// ---------------------------------------------------------------- ATLAS task (own core, may block)
+static AtlasHal hal() {
+  AtlasHal h; h.ms = [] { return (uint32_t)millis(); }; h.linked = [] { return WiFi.status() == WL_CONNECTED; }; h.ssid = [] { return WiFi.status() == WL_CONNECTED ? std::string(WiFi.SSID().c_str()) : std::string(); };
+  h.scan = [] { std::vector<std::string> v; int n = WiFi.scanNetworks(false, false, false, 200); for (int i = 0; i < n; i++) v.push_back(WiFi.SSID(i).c_str()); WiFi.scanDelete(); return v; };
+  h.join = [](const Net &n, uint32_t ms) { WiFi.disconnect(); delay(100); WiFi.begin(n.ssid.c_str(), n.psk.empty() ? nullptr : n.psk.c_str()); uint32_t t = millis(); while (millis() - t < ms) { if (WiFi.status() == WL_CONNECTED) { MDNS.end(); MDNS.begin("nomad"); return true; } delay(100); } return false; };
+  h.resolve = [](const std::string &host) { std::string s = host.substr(0, host.rfind(".local")); IPAddress ip = MDNS.queryHost(s.c_str(), 2000); return ip == IPAddress() ? std::string() : std::string(ip.toString().c_str()); };
+  h.beacon = [](uint32_t ms) { WiFiUDP u; std::string r; if (!u.begin(5050)) return r; IPAddress bc = WiFi.localIP(); IPAddress m = WiFi.subnetMask(); for (int i = 0; i < 4; i++) bc[i] |= ~m[i]; u.beginPacket(bc, 5050); u.write((const uint8_t *)"ATLAS-DISCOVER", 14); u.endPacket(); uint32_t t = millis(); while (millis() - t < ms) { int n = u.parsePacket(); if (n > 0) { std::string b(n, 0); u.read((uint8_t *)&b[0], n); if (b[0] == '{') { r = b; break; } } delay(20); } u.stop(); return r; };
+  h.https = https; h.aead = aead; h.random = [](uint8_t *p, size_t n) { esp_fill_random(p, n); }; h.mesh = [](uint32_t to, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); outMesh.push_back({to, d}); }; h.save = [](const std::string &s) { prefs.putString("atlas", s.c_str()); }; h.log = [](const std::string &s) { log_i("ATLAS: %s", s.c_str()); }; return h;
+}
+static void publish(const char *msg = "") { std::lock_guard<std::mutex> g(linkLock); Status &s = fromLink; linkNews = true; if (*msg) linkToast = msg; s.atlas = link_->state; s.atlasName = link_->name; s.atlasHost = link_->host; s.pairCode = link_->code; s.atlasWifi = WiFi.SSID().c_str(); }
+static Net atlasHotspot() {                                                  // factory hotspot: "atlas-xxxxxxxxx.local", password is the code in the name
+  int n = WiFi.scanNetworks(); Net best; for (int i = 0; i < n; i++) { std::string s = WiFi.SSID(i).c_str(); if (s.rfind("atlas-", 0) == 0 && s.size() > 12 && s.rfind(".local") == s.size() - 6) { best = {s, s.substr(6, s.size() - 12)}; break; } } WiFi.scanDelete(); return best;
+}
+static void linkTask(void *) {
+  AtlasLink link(hal()); link_ = &link; WiFi.setPins(18, 19, 14, 15, 16, 17, 54); WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(false); String saved = prefs.getString("atlas", ""); if (saved.length()) link.load(saved.c_str());
+  for (;;) {
+    { std::lock_guard<std::mutex> g(linkLock); char b[12]; snprintf(b, 12, "!%08x", (unsigned)meshc.me); if (meshc.me) link.myNode = b; }
+    std::vector<std::pair<uint32_t, std::string>> in; { std::lock_guard<std::mutex> g(linkLock); in.swap(inMesh); } for (auto &m : in) link.onMesh(m.first, m.second);
+    if (pairAsk == 1) { pairAsk = 0; Net n = atlasHotspot(); if (n.ssid.empty() || !link.ask(n, "NOMAD")) publish("Atlas not found. Turn on its hotspot"); else publish(); } else if (pairAsk == 2) { pairAsk = 0; link.forget(); WiFi.disconnect(); }
+    uint32_t wait; if (link.state == AtlasLink::WAIT_APPROVAL) { int r = link.pollApproval(); if (r < 0) publish("Atlas said no"); wait = 1500; } else wait = link.step(); publish();
+    for (uint32_t t = millis(); millis() - t < wait && !pairAsk;) { { std::lock_guard<std::mutex> g(linkLock); if (!inMesh.empty()) break; } delay(50); }
+  }
+}
+
+// ---------------------------------------------------------------- messages survive a power-off
+static void saveMessages() { File f = LittleFS.open("/msgs.new", "w"); if (!f) return; size_t k = meshc.msgs.size() > 100 ? meshc.msgs.size() - 100 : 0; for (size_t i = k; i < meshc.msgs.size(); i++) { auto &m = meshc.msgs[i]; uint32_t h[6] = {m.from, m.to, m.id, m.time, uint32_t(m.channel | m.state << 8 | m.unread << 16), (uint32_t)m.text.size()}; f.write((uint8_t *)h, 24); f.write((const uint8_t *)m.text.data(), m.text.size()); } f.close(); LittleFS.rename("/msgs.new", "/msgs"); }
+static void loadMessages() { File f = LittleFS.open("/msgs", "r"); uint32_t h[6]; while (f && f.read((uint8_t *)h, 24) == 24 && h[5] < 300) { MeshMsg m; m.from = h[0]; m.to = h[1]; m.id = h[2]; m.time = h[3]; m.channel = h[4] & 255; m.state = MeshMsg::S(h[4] >> 8 & 255); m.unread = h[4] >> 16 & 1; m.text.resize(h[5]); if (h[5] && f.read((uint8_t *)&m.text[0], h[5]) != (int)h[5]) break; meshc.msgs.push_back(m); } }
+
+// ---------------------------------------------------------------- compass and motion chip (LSM303AGR), on the touch driver's bus
+static i2c_master_dev_handle_t accDev, magDev; static bool motionOk = false;
+static bool regW(i2c_master_dev_handle_t d, uint8_t r, uint8_t v) { uint8_t b[2] = {r, v}; return i2c_master_transmit(d, b, 2, 20) == ESP_OK; }
+static bool regR(i2c_master_dev_handle_t d, uint8_t r, uint8_t *o, size_t n) { return i2c_master_transmit_receive(d, &r, 1, o, n, 20) == ESP_OK; }
+static void motionBegin() {
+  i2c_master_bus_handle_t bus; if (i2c_master_get_bus_handle(I2C_NUM_0, &bus) != ESP_OK) return; i2c_device_config_t dc = {}; dc.dev_addr_length = I2C_ADDR_BIT_LEN_7; dc.scl_speed_hz = 400000; dc.device_address = 0x19; if (i2c_master_bus_add_device(bus, &dc, &accDev) != ESP_OK) return; dc.device_address = 0x1E; if (i2c_master_bus_add_device(bus, &dc, &magDev) != ESP_OK) return;
+  uint8_t a = 0, m = 0; if (!regR(accDev, 0x0F, &a, 1) || !regR(magDev, 0x4F, &m, 1) || a != 0x33 || m != 0x40) { log_w("no compass"); return; }                        // chip identity codes
+  motionOk = regW(accDev, 0x20, 0x57) && regW(accDev, 0x23, 0x88) && regW(magDev, 0x60, 0x8C) && regW(magDev, 0x61, 0x02) && regW(magDev, 0x62, 0x10);                  // 100 Hz, 2 g, high resolution; compass 100 Hz with temperature and offset correction
+}
+static bool motionRead(V3 &a, V3 &m) {
+  uint8_t b[6]; if (!regR(accDev, 0x28 | 0x80, b, 6)) return false; auto s = [&](int i) { return float(int16_t(b[i] | b[i + 1] << 8)); }; a = {s(0) / 16384, s(2) / 16384, s(4) / 16384}; if (!regR(magDev, 0x68 | 0x80, b, 6)) return false; m = {s(0) * .15f, s(2) * .15f, s(4) * .15f}; return true;             // g and microtesla
+}
+
+static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; board_p4_set_brightness(200); app->dirty = true; } }
+static void gpsSetup() { for (auto &f : {gpsUseL5(app->useL5), gpsMessages()}) GpsPort.write(f.data(), f.size()); }
+static uint32_t gpsBauds[] = {38400, 115200, 9600}; static int gpsTry = 0; static uint32_t gpsSince = 0;
+
+// The mesh switch can cut the radio's power while NOMAD runs. Then this wire must not feed the radio, so it's let go.
+static RadioLine radioLine;
+static void meshWire(bool live) {
+  if (live) uart_set_pin(UART_NUM_2, MESH_TX, MESH_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE); else gpio_set_direction((gpio_num_t)MESH_TX, GPIO_MODE_INPUT);
+  gpio_set_pull_mode((gpio_num_t)MESH_TX, GPIO_FLOATING); gpio_set_pull_mode((gpio_num_t)MESH_RX, GPIO_PULLDOWN_ONLY);
+}
+static void meshPower(bool got) {
+  static bool first = true; int c = radioLine.update(got || gpio_get_level((gpio_num_t)MESH_RX), millis()); if (!c) return;
+  meshWire(c > 0); if (c > 0) meshc.connect(); else meshc.synced = false;
+  if (c < 0 || !first) app->toast(c > 0 ? "Mesh radio on" : "Mesh radio off"); first = false; wake();
+}
+
+void setup() {
+  Serial.begin(115200); prefs.begin("nomad"); LittleFS.begin(true); board_p4_display_init(); board_p4_touch_init(); board_p4_set_brightness(200); pinMode(BTN_ACTION, INPUT_PULLUP); analogReadResolution(12); pinMode(AMP_EN, OUTPUT); digitalWrite(AMP_EN, LOW);  // no speaker: the board's amplifier stays off
+  motionBegin();
+  bool card = sdBegin(); app = new App(router, tiles, meshc); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; app->night = prefs.getBool("night", true); app->st.utcOffsetMin = prefs.getInt("tz", -300);
+  if (!app->st.roadsOk) app->toast(card ? "Card has no road file" : "Insert the NOMAD card"); app->onTurn = [](const char *) { wake(); }; app->onAtlasPair = [](bool) { pairAsk = 1; }; app->onAtlasForget = [] { pairAsk = 2; };
+  { Compass::Cal c; if (prefs.getBytes("compass", &c, sizeof c) == sizeof c) app->compass.load(&c, sizeof c); app->useL5 = prefs.getBool("l5", true); app->onL5 = [](bool on) { prefs.putBool("l5", on); gpsSetup(); }; }
+  MeshPort.setRxBufferSize(4096); MeshPort.begin(115200, SERIAL_8N1, MESH_RX, MESH_TX); meshWire(false); meshc.write = [](const uint8_t *d, size_t n) { MeshPort.write(d, n); }; meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();                                                   // meshc connects when the radio's line comes up
+  GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
+}
+
+void loop() {
+  static uint32_t base = 0, baseMs = 0, beat = 0, sync = 0, pos = 0, bat = 0, drawn = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
+  while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) base = nmea.fix.utc, baseMs = ms; app->onFix(nmea.fix); } }
+  if (!nmea.sentences && ms - gpsSince > 2500) { gpsTry = (gpsTry + 1) % 3; GpsPort.updateBaudRate(gpsBauds[gpsTry]); gpsSince = ms; }          // find the module's speed
+  { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - baseMs > 5000 && base) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
+  { static uint32_t mot = 0; V3 a, m; if (motionOk && screenOn && ms - mot >= 50) { mot = ms; if (motionRead(a, m) && app->onMotion(a, m)) prefs.putBytes("compass", &app->compass.cal, sizeof app->compass.cal); } }
+  app->now = unixAt(base, ms - baseMs); bool got = false; while ((n = MeshPort.available()) > 0) { got = true; n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); } meshPower(got);
+  { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
+  { std::vector<ToMesh> o; { std::lock_guard<std::mutex> g(linkLock); o.swap(outMesh); } for (auto &m : o) meshc.sendPrivate(m.d, m.to); }
+  if (!meshc.synced && ms - sync > 4000) { sync = ms; meshc.connect(); } if (meshc.synced && ms - beat > 240000) { beat = ms; meshc.heartbeat(); } app->st.radioOk = meshc.synced; if (nmea.fix.valid && ms - pos > 60000) { pos = ms; meshc.sharePosition(nmea.fix.lat, nmea.fix.lon, 0, nmea.fix.utc); }
+  if (ms - bat > 5000) { bat = ms; float v = analogReadMilliVolts(BAT_ADC) * BAT_SCALE * 1e-3f; int p = constrain(int((v - 3.35f) / (4.15f - 3.35f) * 100), 0, 100); if (abs(p - app->st.battery) > 1) app->st.battery = p, app->dirty = true; }
+  static bool btn = false; bool bn = !digitalRead(BTN_ACTION); if (bn && !btn) { if (screenOn) app->action(); wake(); } btn = bn;
+  int x = 0, y = 0; bool p = false; board_p4_touch_read(&x, &y, &p);
+  if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
+  app->tick(); if (screenOn && !app->nav.active && ms - idleAt > 60000) { screenOn = false; board_p4_backlight(false); saveMessages(); }           // the map stays lit while navigating
+  if (screenOn && app->dirty && ms - drawn > 60) { drawn = ms; uint16_t *fb = board_p4_get_framebuffer(); if (fb) { Gfx g(fb, 480, 800); app->draw(g); board_p4_flush_region(0, 0, 480, 800, fb); board_p4_present(); } } else delay(screenOn ? 5 : 40);
+}

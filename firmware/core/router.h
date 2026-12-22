@@ -1,0 +1,111 @@
+// On-device routing over the ROADS file. No graph in RAM: a bidirectional upward search
+// touches a few hundred junctions, then the winning path is unpacked one road at a time.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include "page_store.h"
+namespace nomad {
+struct Point { int32_t lat, lon; };                                       // 1e-6 degrees
+inline double distM(Point a, Point b) { double y = (b.lat - a.lat) * 0.1113195, x = (b.lon - a.lon) * 0.1113195 * cos((a.lat + b.lat) * 0.5e-6 * M_PI / 180); return sqrt(x * x + y * y); }
+inline double bearing(Point a, Point b) { double y = b.lat - a.lat, x = (b.lon - a.lon) * cos((a.lat + b.lat) * 0.5e-6 * M_PI / 180); double d = atan2(x, y) * 180 / M_PI; return d < 0 ? d + 360 : d; }
+inline double turnAngle(double from, double to) { double d = to - from; while (d > 180) d -= 360; while (d < -180) d += 360; return d; }   // + is right
+
+struct Snap { uint32_t road = NONE, twin = NONE; float frac = 0, dist = 1e9; Point at{}; double heading = 0; };   // twin = same street, other way
+
+class Router {
+ public:
+  Header H{}; PageStore store; uint32_t settled = 0;
+  template <class S> bool open(S src, uint32_t cachePages) { return store.open(src, cachePages) && header(); }
+  bool open(ReadAt r, uint32_t cachePages, void *(*alloc)(size_t)) { return store.open(r, cachePages, alloc) && header(); }
+  bool header() { return store.readRaw(0, &H, sizeof H) && H.magic == ROADS_MAGIC && H.version == 1; }
+  Road road(uint32_t i) { return store.get<Road>(H.road.off + uint64_t(i) * sizeof(Road)); }
+  void name(uint32_t off, char *out, size_t n) { str(H.names, off, out, n); }
+  void geometry(const Road &r, std::vector<Point> &v) {                    // in travel direction
+    v.resize(r.npts); uint64_t o = H.geom.off + uint64_t(r.geom) * 4; Point p = store.get<Point>(o); v[0] = p; int16_t buf[128]; uint32_t i = 1;
+    while (i < r.npts) { uint32_t m = std::min<uint32_t>(64, r.npts - i); store.read(o + 8 + 4 * (i - 1), buf, m * 4); for (uint32_t k = 0; k < m; k++) { p.lat += buf[2 * k]; p.lon += buf[2 * k + 1]; v[i++] = p; } }
+    if (r.flags & F_REV) std::reverse(v.begin(), v.end());
+  }
+  // Nearest drivable road. heading < 0 means unknown; otherwise roads pointing the wrong way cost extra.
+  bool snap(Point p, double heading, Snap &best, float maxDist = 1500) {
+    best = Snap{}; float bestScore = 1e9; const int C = 1000000 / CELLS_PER_DEG; int cy = fdiv(p.lat, C) - H.lat0, cx = fdiv(p.lon, C) - H.lon0; std::vector<Point> g; std::vector<uint32_t> seen;
+    for (int ring = 0; ring <= 2; ring++) {
+      if (ring == 2 && bestScore < 400) break;
+      for (int y = cy - ring; y <= cy + ring; y++) for (int x = cx - ring; x <= cx + ring; x++) {
+        if (std::max(abs(y - cy), abs(x - cx)) != ring || y < 0 || x < 0 || y >= (int)H.rows || x >= (int)H.cols) continue;
+        uint32_t se[2]; store.read(H.grid.off + 4ull * (uint64_t(y) * H.cols + x), se, 8);
+        for (uint32_t k = se[0]; k < se[1]; k++) {
+          uint32_t id = store.get<uint32_t>(H.cellRoads.off + 4ull * k); Road r = road(id); if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue; if (ring) seen.push_back(id);
+          geometry(r, g); double tot = 0, bestAt = 0; float bd = 1e9; Point bp{}; double bh = 0; double cl = cos(p.lat * 1e-6 * M_PI / 180);
+          for (size_t i = 1; i < g.size(); i++) { double ax = (g[i - 1].lon - p.lon) * cl, ay = g[i - 1].lat - p.lat, bx = (g[i].lon - p.lon) * cl, by = g[i].lat - p.lat, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L > 0 ? std::clamp(-(ax * dx + ay * dy) / L, 0.0, 1.0) : 0, qx = ax + t * dx, qy = ay + t * dy; float d = sqrt(qx * qx + qy * qy) * 0.1113195; double sl = sqrt(L) * 0.1113195; if (d < bd) { bd = d; bestAt = tot + t * sl; bp = {int32_t(p.lat + qy), int32_t(p.lon + qx / cl)}; bh = bearing(g[i - 1], g[i]); } tot += sl; }
+          float score = bd; if (heading >= 0) { double a = fabs(turnAngle(heading, bh)); score += a > 60 ? 45 : a * .15; } if (r.cls == SERVICE) score += 6;
+          if (score < bestScore) { bestScore = score; best.road = id; best.frac = tot > 0 ? bestAt / tot : 0; best.dist = bd; best.at = bp; best.heading = bh; }
+        }
+      }
+    }
+    if (best.road == NONE || best.dist > maxDist) return false;
+    Road r = road(best.road); if (!(r.flags & F_ONEWAY)) for (uint32_t k : {best.road - 1, best.road + 1}) if (k < H.roads) { Road q = road(k); if (q.geom == r.geom && ((q.flags ^ r.flags) & F_REV)) best.twin = k; }
+    return true;
+  }
+  struct Leg { uint32_t road; float from, to; };                           // fraction of the road that is driven
+  // Travel time in ms, or NONE. Afterwards call next() until it returns false.
+  uint32_t route(const Snap &a, const Snap &b, bool keepDirection = false) {
+    stack_.clear(); head_.clear(); tail_.clear(); settled = 0; best_ = NONE; meet_ = NONE; F_.clear(); B_.clear();
+    Road ra = road(a.road), rb = road(b.road); directRoad_ = NONE; uint32_t direct = NONE;
+    auto same = [&](uint32_t x, float fa, uint32_t y, float fb, uint32_t ms) { if (x == y && x != NONE && fb >= fa) { uint32_t c = (fb - fa) * ms; if (c < direct) direct = c, directRoad_ = x, dA_ = fa, dB_ = fb; } };
+    same(a.road, a.frac, b.road, b.frac, ra.ms); if (!keepDirection) same(a.twin, 1 - a.frac, b.road, b.frac, rb.ms); same(a.road, a.frac, b.twin, 1 - b.frac, ra.ms); if (!keepDirection && a.twin != NONE) same(a.twin, 1 - a.frac, b.twin, 1 - b.frac, road(a.twin).ms);
+    startRoad_[0] = a.road; startRoad_[1] = keepDirection ? NONE : a.twin; endRoad_[0] = b.road; endRoad_[1] = b.twin; fA_ = a.frac; fB_ = b.frac;
+    push(F_, ra.head, (1 - a.frac) * ra.ms, NONE, 0); if (startRoad_[1] != NONE) { Road t = road(a.twin); push(F_, t.head, a.frac * t.ms, NONE, 1); }
+    push(B_, rb.tail, b.frac * rb.ms, NONE, 0); if (b.twin != NONE) { Road t = road(b.twin); push(B_, t.tail, (1 - b.frac) * t.ms, NONE, 1); }
+    while (true) { uint32_t f = F_.top(), g = B_.top(); if (std::min(f, g) >= best_) break; if (f <= g) step(F_, B_, true); else step(B_, F_, false); }
+    if (direct <= best_) { if (direct == NONE) return NONE; best_ = direct; tail_.push_back({directRoad_, dA_, dB_}); return best_; }
+    if (best_ == NONE) return NONE; directRoad_ = NONE;
+    // Forward half (meet -> start) and backward half (meet -> end), as packed arcs.
+    std::vector<Pack> fw; uint32_t v = meet_; while (true) { Lab &l = F_.at(v); if (l.parent == NONE) { int s = l.root; head_.push_back({startRoad_[s], s ? 1 - fA_ : fA_, 1}); break; } fw.push_back({l.parent, v, l.via}); v = l.parent; }
+    std::vector<Pack> bw; v = meet_; int er = 0; while (true) { Lab &l = B_.at(v); if (l.parent == NONE) { er = l.root; break; } bw.push_back({v, l.parent, l.via}); v = l.parent; }
+    endLeg_ = {endRoad_[er], 0, er ? 1 - fB_ : fB_}; for (size_t i = bw.size(); i-- > 0;) stack_.push_back(bw[i]); for (auto &p : fw) stack_.push_back(p); endPending_ = true; return best_;
+  }
+  bool next(Leg &out) {
+    if (!head_.empty()) { out = head_.back(); head_.pop_back(); return true; }
+    while (!stack_.empty()) {
+      Pack p = stack_.back(); stack_.pop_back(); if (p.via & ORIG) { out = {p.via & ~ORIG, 0, 1}; return true; }
+      Pack a{p.a, p.via, 0}, b{p.via, p.b, 0}; if (!half(p.via, false, p.a, a.via) || !half(p.via, true, p.b, b.via)) { stack_.clear(); endPending_ = false; broken = true; return false; } stack_.push_back(b); stack_.push_back(a);
+    }
+    if (!tail_.empty()) { out = tail_.back(); tail_.pop_back(); return true; }
+    if (endPending_) { endPending_ = false; out = endLeg_; return true; }
+    return false;
+  }
+  bool broken = false;
+  struct Place { char label[96]; Point at; uint8_t kind; float km; };
+  // Prefix search over cities, streets and named places, closest and most important first.
+  int search(const char *text, Point near, Place *out, int max) {
+    char key[64]; size_t n = 0; bool sp = false; for (const char *c = text; *c && n < 60; c++) { unsigned char u = *c; if (isalnum(u) || u >= 0x80) { if (sp && n) key[n++] = ' '; sp = false; key[n++] = tolower(u); } else if (u != '\'' && u != '.') sp = true; } key[n] = 0; if (!n) return 0;
+    uint32_t lo = 0, hi = H.places.count; char t[160]; auto rec = [&](uint32_t i) { return store.get<PlaceRec>(H.places.off + 16ull * i); };
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; PlaceRec r = rec(m); str(H.placeText, r.text, t, sizeof t); if (strncmp(t, key, n) < 0) lo = m + 1; else hi = m; }
+    struct C { double s; uint32_t i; }; std::vector<C> top;
+    for (uint32_t i = lo; i < H.places.count && i < lo + 3000; i++) { PlaceRec r = rec(i); str(H.placeText, r.text, t, sizeof t); if (strncmp(t, key, n)) break; double km = distM(near, {r.lat, r.lon}) / 1000, w[] = {.05, .12, .3, .6, 1, 1}; double s = (km + 1) * w[std::min<int>(r.rank, 5)] * (strlen(t) == n ? .4 : 1); C c{s, i}; auto it = std::upper_bound(top.begin(), top.end(), c, [](const C &a, const C &b) { return a.s < b.s; }); if (it - top.begin() < max) { top.insert(it, c); if ((int)top.size() > max) top.pop_back(); } }
+    int k = 0; for (auto &c : top) { PlaceRec r = rec(c.i); str(H.placeText, r.text, t, sizeof t); str(H.placeText, r.text + strlen(t) + 1, out[k].label, sizeof out[k].label); out[k].at = {r.lat, r.lon}; out[k].kind = r.kind; out[k].km = distM(near, out[k].at) / 1000; k++; } return k;
+  }
+ private:
+  struct Lab { uint32_t node, dist, parent, via; uint8_t root, done; }; struct Pack { uint32_t a, b, via; };
+  struct Side { std::vector<Lab> labs; std::vector<uint32_t> hash; std::vector<std::pair<uint32_t, uint32_t>> heap;
+    void clear() { labs.clear(); hash.assign(1024, NONE); heap.clear(); }
+    uint32_t find(uint32_t n) { uint32_t m = hash.size() - 1, h = (n * 2654435761u) & m; while (hash[h] != NONE) { if (labs[hash[h]].node == n) return hash[h]; h = (h + 1) & m; } return NONE; }
+    Lab &at(uint32_t n) { return labs[find(n)]; }
+    void add(const Lab &l) { if (labs.size() * 2 >= hash.size()) { hash.assign(hash.size() * 2, NONE); for (uint32_t i = 0; i < labs.size(); i++) ins(labs[i].node, i); } labs.push_back(l); ins(l.node, labs.size() - 1); }
+    void ins(uint32_t n, uint32_t i) { uint32_t m = hash.size() - 1, h = (n * 2654435761u) & m; while (hash[h] != NONE) h = (h + 1) & m; hash[h] = i; }
+    uint32_t top() { return heap.empty() ? NONE : heap.front().first; } };
+  static int fdiv(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+  void str(const Section &s, uint64_t off, char *out, size_t n) { size_t i = 0; while (i + 1 < n && off + i < s.count) { char c = store.get<char>(s.off + off + i); if (!c) break; out[i++] = c; } out[i] = 0; }
+  void push(Side &S, uint32_t n, uint32_t d, uint32_t par, uint8_t root, uint32_t via = 0) { uint32_t i = S.find(n); if (i == NONE) S.add({n, d, par, via, root, 0}); else { Lab &l = S.labs[i]; if (d >= l.dist) return; l.dist = d; l.parent = par; l.via = via; l.root = root; } S.heap.push_back({d, n}); std::push_heap(S.heap.begin(), S.heap.end(), std::greater<>()); }
+  void step(Side &S, Side &O, bool fwd) {
+    std::pop_heap(S.heap.begin(), S.heap.end(), std::greater<>()); auto [d, v] = S.heap.back(); S.heap.pop_back(); { Lab &l = S.at(v); if (l.done || d > l.dist) return; l.done = 1; } settled++;
+    uint32_t o = O.find(v); if (o != NONE) { uint32_t t = d + O.labs[o].dist; if (t < best_) best_ = t, meet_ = v; }
+    NodeRec n = store.get<NodeRec>(H.index.off + 8ull * v); uint32_t tot = n.up + n.down; buf_.resize(tot); store.read(H.arcs.off + 12ull * n.first, buf_.data(), tot * 12); Arc *up = buf_.data(), *dn = up + n.up; uint32_t nu = n.up, nd = n.down; if (!fwd) std::swap(up, dn), std::swap(nu, nd);
+    for (uint32_t i = 0; i < nd; i++) { uint32_t k = S.find(dn[i].node); if (k != NONE && S.labs[k].dist + dn[i].ms < d) return; }          // stall-on-demand
+    for (uint32_t i = 0; i < nu; i++) push(S, up[i].node, d + up[i].ms, v, 0, up[i].via);
+  }
+  bool half(uint32_t mid, bool fwd, uint32_t other, uint32_t &via) { NodeRec n = store.get<NodeRec>(H.index.off + 8ull * mid); uint32_t c = fwd ? n.up : n.down, s = n.first + (fwd ? 0 : n.up); buf_.resize(c); store.read(H.arcs.off + 12ull * s, buf_.data(), c * 12); for (uint32_t i = 0; i < c; i++) if (buf_[i].node == other) { via = buf_[i].via; return true; } return false; }
+  Side F_, B_; std::vector<Arc> buf_; std::vector<Pack> stack_; std::vector<Leg> head_, tail_; Leg endLeg_{}; bool endPending_ = false; uint32_t best_ = NONE, meet_ = NONE, startRoad_[2], endRoad_[2], directRoad_ = NONE; float fA_ = 0, fB_ = 0, dA_ = 0, dB_ = 0;
+};
+}  // namespace nomad

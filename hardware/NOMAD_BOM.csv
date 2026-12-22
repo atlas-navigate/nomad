@@ -1,0 +1,14 @@
+Ref,Part,Exact item,Qty,Price USD,Basis,Link
+U1,Screen and main processor,"Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3, plain version without camera (SKU 33874). Also on Amazon: amazon.com/dp/B0GV42GCRQ",1,40.32,"RobotShop price incl. US tariffs, Dec 2026",https://www.robotshop.com/products/waveshare-esp32-p4-43-touch-display-development-board-480800-5-point-touch-wi-fi-6-bluetooth-5-no-camera
+U2,Mesh radio,"Heltec WiFi LoRa 32 V4, high-power version, 863-928 MHz. Pin headers stay off. Comes with a battery lead",1,26.97,Listed price Dec 2026. Shown as sold out in one place and in stock in another,https://store.rokland.com/products/heltec-wifi-lora-32v4-esp32s3-sx1262-lora-node-meshtastic-lorawan
+ANT1,Antenna,"Rokland 915 MHz stubby antenna, SMA male, with a short IPEX to SMA lead and nut",1,5.97,Listed price Dec 2026,https://store.rokland.com/products/915-mhz-antenna-ipex-sma-female-pigtail-conversion-package-for-heltec-wifi-lora-32v3
+W2,Antenna lead,"Rokland U.FL/IPEX to SMA female, 10 cm, 8 mm hex, pack of 2. NOMAD needs at least 80 mm, and the antenna's own lead is only described as short",1,7.97,Listed price Dec 2026,https://store.rokland.com/products/2-pack-ufl-ipex4-mhf4-to-sma-female-pigtail-antenna-wifi-iot-dev-cable
+U3,"GPS, two bands","GNSS.store ELT0469 (u-blox DAN-F10N, L1 + L5, built-in antenna)",1,43.61,"Listed price Dec 2026, before import fees",https://gnss.store/products/elt0469
+W1,GPS cable,"GNSS.store ELT0002, 6-pin JST SH, 10 cm. The board doesn't include one",1,1.36,Listed price Dec 2026,https://gnss.store/products/elt0002
+U4,Compass,"Adafruit 4413, LSM303AGR compass and accelerometer",1,12.50,Listed price Dec 2026,https://www.adafruit.com/product/4413
+BT1,Battery,"LiPo 606090 3.7 V 4000 mAh, protected, 2-pin. Price guide only: buy one whose datasheet allows 2 A charging, with UL or IEC 62133 papers",1,7.90,Listed price Dec 2026,https://www.ebay.com/itm/116019938744
+SD1,Map card,32 GB A1 microSD,1,10.94,Listed price Dec 2026,https://www.ebay.com/itm/267749993260
+"S1, R1",Small parts,"SS12D00G3 slide switch (3 mm lever, 0.5 A), 4.7k resistor, MX1.25 lead, JST-PH 2.0 socket, 24 and 28 AWG wire",1,6.00,Estimate,
+Case,Filament,About 114 g PETG,1,3.00,Estimate,
+H1,Screws and inserts,"4x M3x18 socket cap screws and 4x M3x6x4 brass heat-set inserts, from the Preciva 360-piece M3 kit",1,,"Kit price not seen, not in total",https://www.amazon.com/dp/B0F9WDPG6S
+,TOTAL,,,166.54,"Before shipping, tax and import fees",

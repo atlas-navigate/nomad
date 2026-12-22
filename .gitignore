@@ -1,0 +1,6 @@
+dist/
+work/
+.venv/
+.pio/
+__pycache__/
+*.pyc

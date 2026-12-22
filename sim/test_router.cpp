@@ -1,0 +1,24 @@
+// Checks the phone's router against a plain Dijkstra on the full network, and counts card reads.
+#include <chrono>
+#include <queue>
+#include <random>
+#include "../firmware/core/router.h"
+using namespace nomad;
+int main(int c, char **v) {
+  Router R; uint32_t cache = c > 3 ? atoi(v[3]) : 2048; if (!R.open(v[1], cache)) { puts("open failed"); return 1; } int Q = atoi(v[2]); bool check = c <= 4;
+  std::vector<std::vector<std::pair<uint32_t, uint32_t>>> adj(R.H.nodes); std::vector<uint32_t> ok; for (uint32_t i = 0; i < R.H.roads; i++) { Road r = R.road(i); if (check) adj[r.tail].push_back({r.head, r.ms}); if (!(r.flags & F_ISLAND)) ok.push_back(i); }
+  std::mt19937 g(5); int bad = 0, none = 0; uint64_t rd = 0, set = 0, ur = 0, legs = 0, maxr = 0, maxu = 0; double km = 0; std::vector<double> t; std::vector<Point> geo;
+  for (int q = 0; q < Q; q++) {
+    Snap s[2]; for (auto &x : s) { uint32_t id = ok[g() % ok.size()]; Road r = R.road(id); R.geometry(r, geo); x.road = id; x.frac = (g() % 100) / 100.f; if (!(r.flags & F_ONEWAY)) for (uint32_t k : {id - 1, id + 1}) if (k < R.H.roads) { Road o = R.road(k); if (o.geom == r.geom && ((o.flags ^ r.flags) & F_REV)) x.twin = k; } }
+    PageStore &p = R.store; char path[200]; snprintf(path, 200, "%s", v[1]); p.open(path, cache); p.reads = 0;                    // cold cache for every query
+    auto t0 = std::chrono::steady_clock::now(); uint32_t ms = R.route(s[0], s[1]); uint64_t a = p.reads; rd += a; set += R.settled; if (a > maxr) maxr = a;
+    if (ms == NONE) { none++; continue; } Router::Leg l; double sum = 0; uint32_t last = NONE; bool joined = true; double len = 0;
+    while (R.next(l)) { Road r = R.road(l.road); if (last != NONE && r.tail != last) joined = false; last = r.head; sum += (l.to - l.from) * r.ms; len += (l.to - l.from) * r.len_dm / 10.; legs++; } uint64_t u = p.reads - a; ur += u; if (u > maxu) maxu = u; km += len / 1000;
+    t.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    if (!joined || R.broken || fabs(sum - ms) > 5) { bad++; printf("bad path %d: joined %d broken %d sum %.0f ms %u\n", q, joined, R.broken, sum, ms); }
+    if (check) { std::vector<uint32_t> d(R.H.nodes, NONE); std::priority_queue<std::pair<uint32_t, uint32_t>, std::vector<std::pair<uint32_t, uint32_t>>, std::greater<>> pq; auto seed = [&](uint32_t n, uint32_t x) { if (x < d[n]) d[n] = x, pq.push({x, n}); }; Road ra = R.road(s[0].road), rb = R.road(s[1].road); seed(ra.head, (1 - s[0].frac) * ra.ms); if (s[0].twin != NONE) seed(R.road(s[0].twin).head, s[0].frac * R.road(s[0].twin).ms);
+      while (!pq.empty()) { auto [x, n] = pq.top(); pq.pop(); if (x > d[n]) continue; for (auto &e : adj[n]) if (x + e.second < d[e.first]) d[e.first] = x + e.second, pq.push({x + e.second, e.first}); }
+      uint64_t b = NONE; if (d[rb.tail] != NONE) b = d[rb.tail] + uint32_t(s[1].frac * rb.ms); if (s[1].twin != NONE) { Road w = R.road(s[1].twin); if (d[w.tail] != NONE) b = std::min<uint64_t>(b, d[w.tail] + uint32_t((1 - s[1].frac) * w.ms)); } if (ms > b + 1) { bad++; printf("not shortest %d: %u vs %lu\n", q, ms, b); } }
+  }
+  printf("%s: %u junctions, %d routes, %d wrong, %d unreachable\n  average: %.1f km, %lu junctions searched, %lu card reads to find the route + %lu to unpack %lu roads (worst %lu + %lu)\n", v[1], R.H.nodes, Q, bad, none, km / Q, set / Q, rd / Q, ur / Q, legs / Q, maxr, maxu); return bad != 0;
+}
