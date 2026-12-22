@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Builds and runs every test on a PC (Linux). Independent tests run at the same time.
 #   sim/run_all.sh region.osm.pbf [patched-atlas-control-folder]
+# ATLAS's page on NOMAD (test_view) also needs podman, bubblewrap, libjpeg, and VIEW_BROWSER: the chrome-headless-shell that
+# "playwright install chromium-headless-shell" downloads. Without them that one test is skipped, and says so.
 # Needs g++, zlib, OpenSSL headers, and Python with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic
 # PYTHON and ATLAS_PYTHON choose the Python programs. ATLAS_PYTHON needs ATLAS's own requirements, plus pynacl and cryptography.
 # Results stay in work/test (NOMAD_TEST_DIR), and the screen pictures in work/test/shots.
 set -uo pipefail
 
-[[ -f "${1:-}" ]] || { sed -n '3,6p' "$0"; exit 2; }
+[[ -f "${1:-}" ]] || { sed -n '3,8p' "$0"; exit 2; }
 OSM="$(realpath "$1")"
 ATLAS="${2:+$(realpath "$2")}"
 cd "$(dirname "$0")"
@@ -19,6 +21,15 @@ ATLAS_PYTHON="${ATLAS_PYTHON:-$PYTHON}"
 JOBS="${JOBS:-$(nproc)}"
 mkdir -p "$B/shots" "$B/log"
 rm -f "$B"/log/*
+
+VIEW=""
+VIEW_BROWSER="${VIEW_BROWSER:-$(ls -d ~/.cache/ms-playwright/chromium_headless_shell-1259/*/chrome-headless-shell 2>/dev/null)}"
+if [[ -n "$ATLAS" && -x "$VIEW_BROWSER" ]] && command -v podman > /dev/null && command -v bwrap > /dev/null; then
+  VIEW=1
+  podman image exists nomad-nginx-test || printf 'FROM docker.io/library/ubuntu:24.04\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends nginx\n' | podman build -q -t nomad-nginx-test - || exit 1
+else
+  echo "skip  test_view: it needs ATLAS, podman, bubblewrap and VIEW_BROWSER"
+fi
 
 # ---- build. A program is built again only when some source is newer than it.
 build() {
@@ -36,7 +47,9 @@ export B
   echo "mesh_echo mesh_echo.cpp"
   echo "link_host link_host.cpp -lcrypto"
   echo "radio_host radio_host.cpp"
+  [[ -n "$VIEW" ]] && echo "view_host view_host.cpp -lssl -lcrypto -ljpeg"
   echo "sim sim.cpp -lz"
+  echo "us_card us_card.cpp -lz"                            # run by card-tools/build_us_card.sh, on the full card
   for t in test_*.cpp; do
     libs=""
     [[ $t == test_seal.cpp ]] && libs="-lcrypto"
@@ -95,6 +108,10 @@ if [[ -n "$ATLAS" ]]; then
   ATLAS_REPO="$ATLAS" run test_link "$ATLAS_PYTHON" "$PWD/test_link.py" "$B/link_host" &
 fi
 wait
+# By itself, because it measures time.
+if [[ -n "$VIEW" ]]; then
+  ATLAS_REPO="$ATLAS" VIEW_BROWSER="$VIEW_BROWSER" run test_view "$ATLAS_PYTHON" "$PWD/test_view.py" "$B/view_host" "$B/shots" "$B/m.pmtiles"
+fi
 
 failed=("$B"/log/*.fail)
 if [[ -e "${failed[0]}" ]]; then

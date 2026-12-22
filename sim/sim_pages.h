@@ -389,6 +389,20 @@ struct Pages {                                          // a friend of App, so i
     step(RadioConfig::FAILED, "save_failed");
     r.step = RadioConfig::IDLE;
     r.cancel();
+
+    // ATLAS's page. The page itself needs ATLAS: see test_view.py.
+    a.screen = App::VIEW;
+    a.set.atlasTold = false;
+    shot("view_told");
+    a.set.atlasTold = true;
+    shot("view_opening");
+    a.question_ = "Delete this channel? Everyone who uses it can no longer read your messages there.";
+    shot("view_question");
+    a.question_.clear();
+    a.viewNews_.field = 1;
+    shot("view_keyboard");
+    a.viewNews_.field = 0;
+    a.screen = App::HOME;
     if (atEnd) {
       atEnd();
     }

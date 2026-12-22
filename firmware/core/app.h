@@ -2,6 +2,7 @@
 #pragma once
 #include <ctime>
 #include "atlas_link.h"
+#include "atlas_view.h"
 #include "battery.h"
 #include "calc.h"
 #include "clock.h"
@@ -22,6 +23,7 @@ struct Choices {
   uint8_t zone = 0;
   uint16_t batteryMah = 4000;
   bool openAtlas = true;                                // show ATLAS as soon as it is connected
+  bool atlasTold = false;                               // the person has read whose radio ATLAS's page uses
 };
 constexpr const char *NOMAD_VERSION = "1.0";
 class App {
@@ -29,12 +31,15 @@ class App {
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
   Battery power; bool lit = true; std::function<void()> onBatteryLow, onBatteryEmpty;       // lit: the screen is on
   Scanner scan; std::function<void()> onChipUpdate;
+  AtlasView *view_ = nullptr;
+  int viewPainted = 0;                                  // how many rows of ATLAS's picture are in this screen buffer
+  bool finger(int x, int y, bool down);
   // ---- inputs
   std::string calcShown() const { return !sumError_.empty() ? sumError_ : summed_ ? Calc::show(answer_) : ""; }
   size_t calcPast() const { return sums_.size(); }
@@ -46,8 +51,9 @@ class App {
     if (ms - turnedMs_ > 200) turned(); return done;
   }
   void turned() { float d = face.update(ms, fix, compass); if ((d < 0) != (shown_ < 0) || (d >= 0 && fabs(turnAngle(shown_, d)) > 4)) { shown_ = d; turnedMs_ = ms; if (screen == MAP) dirty = true; } }
-  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); }
+  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); viewTick(); findTick(); }
   void go(Point to, const char *name) { if (!fix.valid) { toast("Waiting for GPS"); return; } snprintf(pend_, 96, "%s", name); if (!nav.start(pt(fix), fix.course, to, pend_)) { toast("No road route to there"); return; } spoken_ = -1; follow = true; view.zoom = 16; screen = MAP; dirty = true; }
+  bool finding() const { return finding_; }
   void open(Screen s) { trail_.push_back({screen, scroll_}); screen = s; scroll_ = 0; dirty = true; }
   void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastOn_ = true; toastAt_ = ms; dirty = true; }
   void action() { if (screen == MAP) follow = true; else screen = MAP, trail_.clear(); dirty = true; }                         // the lower side button
@@ -56,7 +62,7 @@ class App {
   void tap(int x, int y) { for (size_t i = hits_.size(); i-- > 0;) if (hits_[i].r.has(x, y)) { auto f = hits_[i].f; f(); dirty = true; return; } }
   void longPress(int x, int y) { if (screen != MAP || nav.active) return; double la, lo; TileMap::unproject(scene(), x, y, la, lo); go({int32_t(la * 1e6), int32_t(lo * 1e6)}, "Dropped pin"); }
   // ---- drawing. Returns false while map tiles are still loading.
-  bool draw(Gfx &g) { hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; default: drawMore(g); } statusBar(g); if (screen != CHAT && screen != SEARCH && screen != ENTRY) tabs(g); if (toastOn_) { int w = Gfx::width(F16, toast_) + 44; int y = bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, 0x10171F); } if (!done) dirty = true; return done; }
+  bool draw(Gfx &g) { hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; case VIEW: drawView(g); break; default: drawMore(g); } statusBar(g); if (screen != CHAT && screen != SEARCH && screen != ENTRY && screen != VIEW) tabs(g); if (toastOn_) { int w = Gfx::width(F16, toast_) + 44; int y = bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, 0x10171F); } if (!done) dirty = true; return done; }
   uint32_t chatWith = BROADCAST; int chatChannel = 0; std::string draft, query;
 
  private:
@@ -69,7 +75,7 @@ class App {
   static void feet(float m, char *o, size_t n) { snprintf(o, n, "%d ft", std::max(1, int(m * 3.28084f + .5f))); }
   static Point pt(const Fix &f) { return {int32_t(lround(f.lat * 1e6)), int32_t(lround(f.lon * 1e6))}; }
   void hit(Rect r, std::function<void()> f) { hits_.push_back({r, std::move(f)}); }
-  void prompt() { double m = nav.toNextM(); int s = nav.nextStep; if (s >= (int)nav.steps.size()) return; double v = std::max(6.0, fix.kmh / 3.6); int stage = m < v * 6 + 15 ? 2 : m < v * 25 + 60 ? 1 : 0; if (s != spoken_) spoken_ = s, spokenAt_ = 0; if (stage > spokenAt_) { spokenAt_ = stage; char t[160], d[20], o[200]; stepText(nav.steps[s], t, 160); if (stage == 1) distText(m, d, 20), snprintf(o, 200, "In %s, %s", d, t); else snprintf(o, 200, "%s", t); if (onTurn) onTurn(o); } }
+  void prompt() { double m = nav.toNextM(); int s = nav.nextStep; if (s >= (int)nav.steps.size()) return; double v = std::max(6.0, fix.kmh / 3.6); int stage = m < v * 6 + 15 ? 2 : m < v * 25 + 60 ? 1 : 0; if (s != spoken_) spoken_ = s, spokenAt_ = 0; if (stage > spokenAt_) { spokenAt_ = stage; char t[160], d[20], o[200]; stepText(nav.steps[s], t, 160); if (stage == 1) distText(m, d, 20), snprintf(o, 200, "In %s, %s", d, t); else snprintf(o, 200, "%s", t); if (onTurn) onTurn(o); if (screen == VIEW) toast(o); } }
   void clock(uint32_t t, char *o, size_t n) { clockText(t, st.hour24, o, n); }
   View scene() { View v = view; v.r = {0, 0, 480, 800}; if (follow && (fix.valid || nav.active)) { if (nav.active && nav.line.size()) { Point h = onRoad() || !fix.valid ? nav.here() : pt(fix); v.lat = h.lat * 1e-6; v.lon = h.lon * 1e-6; v.rot = -nav.headingHere() * M_PI / 180; v.ay = .66f; } else { v.lat = fix.lat; v.lon = fix.lon; v.rot = 0; v.ay = .5f; } } else if (!follow) { v.ax = view.ax; v.ay = view.ay; } return v; }
   static void arrow(Gfx &g, Turn t, float x, float y, float s, Color c, int exitNo = 0) {                // 1-unit glyph scaled to s
@@ -142,7 +148,7 @@ class App {
         g.textC(x + 13, bar_ + 7, b, F13, 0xFFFFFF);
       }
       hit({x - 48, bar_, 96, 74}, [this, s] {
-        screen = s;
+        screen = s == ATLAS && view_ && st.atlas == AtlasLink::ONLINE && viewNews_.refused != 404 ? VIEW : s;
         scroll_ = 0;
         trail_.clear();
       });
@@ -226,11 +232,11 @@ class App {
   }
   void drawSearch(Gfx &g) {
     g.rect(0, 0, g.W, g.H, BG); icon(g, 9, 28, 72, TXT); hit({0, 40, 60, 64}, [this] { screen = MAP; }); g.round(60, 46, g.W - 72, 54, 27, CARD); int e = g.textFit(82, 60, g.W - 130, query.empty() ? "City, street or place" : query.c_str(), F20, query.empty() ? DIM : TXT); if (query.size()) g.rect(e + 2, 60, 2, 26, ORANGE);
-    int kb = g.H - 240; Point me = fix.valid ? pt(fix) : Point{int32_t(view.lat * 1e6), int32_t(view.lon * 1e6)}; double la, lo; if (query != foundFor_) { foundFor_ = query; nFound_ = query.size() > 1 ? R.search(query.c_str(), me, found_, 7) : 0; } int y = 112; auto row = [&](const char *t, const char *s, const char *r, Color dot, std::function<void()> f) { if (y + 60 > kb) return; g.circle(32, y + 28, 7, dot); g.textFit(58, y + 6, g.W - 170, t, F16, TXT); g.text(58, y + 31, s, F13, DIM); g.text(g.W - 20 - Gfx::width(F16, r), y + 16, r, F16, DIM); g.rect(58, y + 59, g.W - 78, 1, LINE); hit({0, y, g.W, 60}, std::move(f)); y += 60; };
+    int kb = g.H - 240; Point me = fix.valid ? pt(fix) : Point{int32_t(view.lat * 1e6), int32_t(view.lon * 1e6)}; double la, lo; if (query != foundFor_) { foundFor_ = query; finding_ = query.size() > 1; if (finding_) R.find(query.c_str(), me); else nFound_ = 0; goFound_ = false; } int y = 112; auto row = [&](const char *t, const char *s, const char *r, Color dot, std::function<void()> f) { if (y + 60 > kb) return; g.circle(32, y + 28, 7, dot); g.textFit(58, y + 6, g.W - 170, t, F16, TXT); g.text(58, y + 31, s, F13, DIM); g.text(g.W - 20 - Gfx::width(F16, r), y + 16, r, F16, DIM); g.rect(58, y + 59, g.W - 78, 1, LINE); hit({0, y, g.W, 60}, std::move(f)); y += 60; };
     if (sscanf(query.c_str(), "%lf , %lf", &la, &lo) == 2 && fabs(la) <= 90 && fabs(lo) <= 180) { Point p{int32_t(la * 1e6), int32_t(lo * 1e6)}; row(query.c_str(), "Coordinates", "", BLUE, [this, p] { go(p, "Coordinates"); }); }
     for (int i = 0; i < nFound_; i++) { static const char *K[] = {"City or area", "Street", "Place", "Outdoors"}; auto &p = found_[i]; char d[20]; distText(p.km * 1000, d, 20); row(p.label, K[p.kind & 3], d, p.kind == P_CITY ? ORANGE : p.kind == P_NATURE ? GREEN : BLUE, [this, i] { Router::Place q = found_[i]; go(q.at, q.label); }); }
     if (query.empty()) for (auto &n : mesh.nodes) if (n.hasPos && n.num != mesh.me) { char d[20]; Point p{int32_t(n.lat * 1e6), int32_t(n.lon * 1e6)}; distText(distM(me, p), d, 20); std::string nm = mesh.nameOf(n.num); row(nm.c_str(), "Shared their position on the mesh", d, GREEN, [this, p, nm] { go(p, nm.c_str()); }); } else; else if (!nFound_ && query.size() > 2) g.textC(g.W / 2, 170, "Nothing on the card by that name", F16, DIM);
-    keyboard(g, kb, query, "Go", [this] { if (nFound_) { Router::Place q = found_[0]; go(q.at, q.label); } });
+    keyboard(g, kb, query, "Go", [this] { if (finding_) goFound_ = true; else if (nFound_) { Router::Place q = found_[0]; go(q.at, q.label); } });
   }
   std::string ago(uint32_t t) { int s = now > t ? now - t : 0; char b[24]; if (!t) return ""; if (s < 60) return "now"; if (s < 3600) snprintf(b, 24, "%d min", s / 60); else if (s < 86400) snprintf(b, 24, "%d h", s / 3600); else snprintf(b, 24, "%d d", s / 86400); return b; }
   // GPS and compass: opened by tapping the accuracy at the top of the map.
@@ -337,6 +343,34 @@ class App {
   void drawScanItem(Gfx &g);
   void drawScanHelp(Gfx &g);
   void drawChip(Gfx &g);
+  // ---- ATLAS's page
+  AtlasView::News viewNews_;
+  std::string typed_ = "\x01", question_;
+  int viewTall_ = AtlasView::H, finger_ = 0, fingerX_ = 0, fingerY_ = 0;                // finger_: 1 on ATLAS's page, 2 to be ignored
+  uint32_t viewAsk_ = 0, fingerMs_ = 0, touchedMs_ = 0;                                 // viewAsk_: since when ATLAS may come up by itself
+  bool wasOnline_ = false, pressed_ = false;
+  bool busy() const;
+  bool viewKeys() const;
+  void viewTick();
+  bool finding_ = false, goFound_ = false;              // a search is running; "Go" was tapped before it ended
+  void findTick() {
+    if (!finding_) {
+      return;
+    }
+    if (R.findMore(8192, 7)) {                          // 128 KB from the card. The list on the screen stays until the new one is ready
+      return;
+    }
+    finding_ = false;
+    nFound_ = R.found(found_);
+    dirty = true;
+    if (goFound_ && nFound_ && screen == SEARCH) {
+      Router::Place q = found_[0];
+      go(q.at, q.label);
+    }
+    goFound_ = false;
+  }
+  void viewCard(Gfx &g, const std::string &text, const char *yes, const char *no, std::function<void(bool)> done);
+  void drawView(Gfx &g);
   // ---- calculator
   struct Sum { std::string text; Dec before, answer; };
   std::string sum_, sumError_;                          // what is typed. A stands for the last answer
@@ -378,5 +412,6 @@ class App {
 #include "screens_home.h"
 #include "screens_calc.h"
 #include "screens_scanner.h"
+#include "screens_view.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

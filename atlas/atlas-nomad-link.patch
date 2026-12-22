@@ -1,5 +1,5 @@
 diff --git a/app.py b/app.py
-index 5cf20c7..1dde97f 100755
+index 5cf20c7..aef15fe 100755
 --- a/app.py
 +++ b/app.py
 @@ -352,6 +352,7 @@ local_device_state = local_device.LocalDevice(
@@ -19,6 +19,15 @@ index 5cf20c7..1dde97f 100755
          body["token"] = token
      body.update(extra or {})
      resp = jsonify(body)
+@@ -1094,7 +1095,7 @@ def api_pair_revoke(client_id):
+         refused = _owner_only()
+         if refused:
+             return refused
+-    elif pairing.is_owner(me) and len(pairing.list_clients()) > 1:
++    elif _client_role_is_owner(me["id"]) and len(pairing.list_clients()) > 1:
+         return jsonify({"ok": False, "code": "primary_last",
+                         "error": "Make another device the primary user first."}), 409
+     ok = pairing.revoke(client_id)
 @@ -3444,6 +3445,7 @@ def _factory_reset_local_state():
              pass
          except OSError as exc:
@@ -35,7 +44,7 @@ index 5cf20c7..1dde97f 100755
      return {"ok": True, "ssid": ssid}
  
  
-@@ -4719,6 +4722,87 @@ def api_wifi_networks():
+@@ -4719,6 +4722,116 @@ def api_wifi_networks():
      networks.sort(key=lambda n: (-int(n["in_use"]), -n["signal"]))
      return jsonify({"networks": networks})
  
@@ -55,7 +64,7 @@ index 5cf20c7..1dde97f 100755
 +
 +def _nomad_client():
 +    client = request.environ.get("atlas.client")
-+    return client if client and client.get("kind") == "nomad" else None
++    return client if client and client.get("kind") == "nomad" and not client.get("view") else None
 +
 +
 +@app.route("/api/nomad/register", methods=["POST"])
@@ -93,6 +102,35 @@ index 5cf20c7..1dde97f 100755
 +    return resp
 +
 +
++@app.route("/api/nomad/view/open")
++@limiter.limit("30 per minute")
++def api_nomad_view_open():
++    """nginx asks this before it lets a NOMAD through to nomad_view.py (auth_request)."""
++    client = _nomad_client()
++    if not client:
++        return jsonify({"ok": False, "code": "not_nomad"}), 403
++    resp = Response(status=204)
++    resp.headers["X-Atlas-View"] = pairing.open_view(client)
++    resp.headers["X-Atlas-View-Client"] = client["id"]
++    resp.headers["Cache-Control"] = "no-store"
++    return resp
++
++
++@app.route("/api/nomad/view/wait")
++@limiter.limit("60 per minute")
++def api_nomad_view_wait():
++    """Held open by nomad_view.py: keeps the view session, and answers at once when it ends."""
++    client = request.environ.get("atlas.client")
++    if not client or not client.get("view"):
++        return jsonify({"ok": False, "code": "not_a_view"}), 403
++    end = time.monotonic() + 25
++    while pairing.renew_view(client):
++        if time.monotonic() > end:
++            return jsonify({"ok": True})
++        atlas_blocking.sleep(0.25)
++    return jsonify({"ok": False, "code": "view_ended"}), 410
++
++
 +@app.route("/api/nomad/ack", methods=["POST"])
 +def api_nomad_ack():
 +    client = _nomad_client()
@@ -123,7 +161,7 @@ index 5cf20c7..1dde97f 100755
  @app.route("/api/wifi/connect", methods=["POST"])
  @limiter.limit("10 per minute")
  def api_wifi_connect():
-@@ -4755,6 +4839,7 @@ def api_wifi_connect():
+@@ -4755,6 +4868,7 @@ def api_wifi_connect():
          )
  
          def _run_background_connect():
@@ -131,7 +169,7 @@ index 5cf20c7..1dde97f 100755
              with _WIFI_OPS_LOCK:
                  result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
              _set_wifi_switch_state(
-@@ -4764,6 +4849,8 @@ def api_wifi_connect():
+@@ -4764,6 +4878,8 @@ def api_wifi_connect():
                  message=result.get("message") or result.get("error") or "",
                  result=result,
              )
@@ -140,7 +178,7 @@ index 5cf20c7..1dde97f 100755
              if result.get("ok"):
                  logger.info("Background Wi-Fi setup joined %s (limited=%s)", ssid, result.get("limited"))
              else:
-@@ -4788,6 +4875,7 @@ def api_wifi_connect():
+@@ -4788,6 +4904,7 @@ def api_wifi_connect():
              "message": f"Atlas is switching to {ssid}. If it cannot connect, it will fall back to hotspot mode.",
          })
  
@@ -148,7 +186,7 @@ index 5cf20c7..1dde97f 100755
      with _WIFI_OPS_LOCK:
          result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
      _set_wifi_switch_state(
-@@ -4798,6 +4886,8 @@ def api_wifi_connect():
+@@ -4798,6 +4915,8 @@ def api_wifi_connect():
          result=result,
      )
      if not result.get("ok"):
@@ -157,7 +195,7 @@ index 5cf20c7..1dde97f 100755
          return jsonify(result), 500
      return jsonify(result)
  
-@@ -5104,6 +5194,7 @@ def main():
+@@ -5104,6 +5223,7 @@ def main():
      gps_baud = args.gps_baud or int(settings.get("gps_baud", 9600))
  
      mesh = MeshManager(port=mesh_port, socketio=socketio)
@@ -165,6 +203,18 @@ index 5cf20c7..1dde97f 100755
  
      # Kill switch: if /atlas_data/atlas-control/data/mesh_disabled exists,
      # don't try to talk to the radio. The Heltec V4 firmware can spew
+diff --git a/install.sh b/install.sh
+index bcb9976..4ab40a8 100755
+--- a/install.sh
++++ b/install.sh
+@@ -31,6 +31,7 @@
+ # ║    10 storage     /atlas_data and the dataset builders                   ║
+ # ║    20 packages    system packages (only the missing ones)                ║
+ # ║    30 swap        zram + disk swap (the release's own files)             ║
++# ║    35 nomad-view  the browser that shows Atlas on a NOMAD handheld       ║
+ # ║    40 builder-venv  the dataset builders' Python environment             ║
+ # ║    50 ollama      Ollama (the tested version) + Atlas's settings for it  ║
+ # ║    55 uart        Jetson UART1 DMA fix for the 40-pin mesh radio         ║
 diff --git a/mesh_manager.py b/mesh_manager.py
 index c15ec0d..a6ba67b 100644
 --- a/mesh_manager.py
@@ -403,8 +453,512 @@ index 0000000..a3e6321
 +            self.send_mesh(from_id, answer)
 +        logger.info("Told a paired NOMAD where Atlas is, over the mesh")
 +        return True
+diff --git a/nomad_view.py b/nomad_view.py
+new file mode 100644
+index 0000000..eb30d09
+--- /dev/null
++++ b/nomad_view.py
+@@ -0,0 +1,498 @@
++#!/usr/bin/env python3
++"""
++Atlas's own page on a NOMAD handheld (atlas-nomad-view.service).
++
++NOMAD's processor cannot run a web browser. So a hidden browser on Atlas opens
++Atlas's page, this service sends NOMAD pictures of it, and NOMAD sends back
++touches and typing. One browser runs per NOMAD, started when it connects and
++stopped LINGER seconds after it leaves.
++
++A NOMAD connects with a WebSocket to https://<atlas>/nomad-view. nginx has the
++app check its token first and passes on only a short view session
++(pairing.open_view), which the browser signs in with: as that NOMAD, never as
++the primary user. The app ends the session when the NOMAD is removed.
++
++Messages from NOMAD, as text:
++  a            the last picture is on the screen: send the next
++  d x y        finger down, in picture pixels     m x y  moved
++  u            finger up                          c      touch cancelled
++  k<text>      typed text                         K<key> Backspace or Enter
++  h<pixels>    height of the picture NOMAD has room for
++  s0 / s1      NOMAD shows something else / shows Atlas again
++  y / n        answer to a question
++To NOMAD: binary messages are JPEG pictures; text messages are
++  r            the page is ready
++  f0 f1 f2     no text box is selected / one is / a password box is
++  q<text>      the page asks yes or no            i<text> a message to show
++  x<text>      the view is over, and why          .      still here
++"""
++import asyncio
++import base64
++import grp
++import json
++import logging
++import os
++import signal
++import ssl
++import struct
++import sys
++import time
++
++from wsproto import ConnectionType, WSConnection
++from wsproto.events import (AcceptConnection, BytesMessage, CloseConnection, Ping, RejectConnection, Request,
++                            TextMessage)
++
++logger = logging.getLogger("atlas.nomad_view")
++
++SOCKET = os.environ.get("ATLAS_VIEW_SOCKET", "/run/atlas-nomad-view/socket")
++PORT = int(os.environ.get("ATLAS_VIEW_HTTPS_PORT", "443"))
++BROWSER = os.environ.get("ATLAS_VIEW_BROWSER", "/opt/atlas/browser/chrome-headless-shell")
++BROWSER_ARGS = os.environ.get("ATLAS_VIEW_BROWSER_ARGS", "").split()
++IDENTITY = os.environ.get("ATLAS_IDENTITY_FILE", "/etc/atlas/identity/device.json")
++WIDTH, HEIGHT = 480, 768                    # of a picture; both divide by 16, for NOMAD's JPEG decoder
++PAGE_WIDTH = 360                            # CSS pixels: Atlas's phone layout, at a scale of 4/3
++SCALE = WIDTH / PAGE_WIDTH
++QUALITY = 70
++HOST = "atlas.local"                        # request_guard always accepts it; it only exists inside the browser
++LINGER = float(os.environ.get("ATLAS_VIEW_LINGER", "60"))
++MOST = 2                                    # NOMADs at once: each browser needs a few hundred MB
++BEAT = 0.5                                  # NOMAD gives up after 1.8 s of silence
++
++# Lays the page out PAGE_WIDTH wide on a WIDTH-pixel screen, like a phone. (The
++# screencast ignores device_scale_factor, so pictures would be 360 wide.) It
++# also tells which kind of text box is selected.
++PAGE_SCRIPT = """(() => {
++  const w = %d, z = %r, want = `width=${w}, initial-scale=${z}, minimum-scale=${z}, maximum-scale=${z}`;
++  Object.defineProperty(window, 'devicePixelRatio', {get: () => z});
++  const still = '*,*::before,*::after{animation-duration:.01s!important;animation-iteration-count:1!important;' +
++    'backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
++  const fix = () => {
++    if (document.head && !document.getElementById('nomad-still')) {       // endless animations send endless pictures; blur is slow without a GPU
++      const s = document.createElement('style');
++      s.id = 'nomad-still';
++      s.textContent = still;
++      document.head.append(s);
++    }
++    const m = document.querySelector('meta[name=viewport]');
++    if (m && m.content !== want) m.content = want;
++  };
++  new MutationObserver(fix).observe(document, {childList: true, subtree: true});
++  let last = 0;
++  const tell = () => {
++    const e = document.activeElement;
++    const text = e && !e.readOnly && !e.disabled && (e.tagName === 'TEXTAREA' || e.isContentEditable ||
++      (e.tagName === 'INPUT' && !/^(button|checkbox|radio|range|file|color|submit|reset|image|hidden)$/.test(e.type)));
++    const now = !text ? 0 : e.type === 'password' ? 2 : 1;
++    if (now !== last) window.__nomadField(last = now);
++    if (text) setTimeout(() => e.scrollIntoView({block: 'nearest'}), 250);
++  };
++  addEventListener('focusin', () => setTimeout(tell), true);
++  addEventListener('focusout', () => setTimeout(tell), true);
++})()""" % (PAGE_WIDTH, SCALE)
++
++
++def own_key():
++    """The hash of this Atlas's TLS key. The identity file has it URL-safe and unpadded; Chromium wants plain base64."""
++    with open(IDENTITY, encoding="utf-8") as f:
++        pin = json.load(f)["tls_spki_sha256"]
++    return base64.b64encode(base64.urlsafe_b64decode(pin + "=" * (-len(pin) % 4))).decode()
++
++
++class Browser:
++    """One Chromium with one page, for one NOMAD."""
++
++    def __init__(self, service, client_id, token):
++        self.service, self.client_id, self.token = service, client_id, token
++        self.link = None                    # the connected NOMAD
++        self.chrome = self.page = self.cdp = None
++        self.picture = None                 # the newest one that was not sent
++        self.waiting = 0.0                  # when the one NOMAD has not confirmed yet was sent
++        self.shown = False
++        self.casting = False
++        self.field = 0
++        self.question = None
++        self.height = HEIGHT
++        self.finger = False
++        self.touches = []                   # not passed on yet
++        self.touched = asyncio.Event()
++        self.left_at = time.monotonic()
++        self.lock = asyncio.Lock()
++        self.tasks = []
++        self.over = False
++
++    async def start(self):
++        self.origin = f"https://{HOST}" + ("" if PORT == 443 else f":{PORT}")
++        playwright = await self.service.playwright()
++        self.chrome = await playwright.chromium.launch(
++            executable_path=BROWSER,
++            args=[f"--host-resolver-rules=MAP {HOST}:{PORT} 127.0.0.1:{PORT}, MAP * ~NOTFOUND",   # Atlas and nothing else
++                  f"--ignore-certificate-errors-spki-list={own_key()}",                    # this Atlas's own key
++                  "--renderer-process-limit=1", "--disable-dev-shm-usage", *BROWSER_ARGS])
++        self.chrome.on("disconnected", lambda _: self.service.spawn(self.stop("Atlas's browser stopped")))
++        context = await self.chrome.new_context(
++            viewport={"width": WIDTH, "height": self.height}, device_scale_factor=1, is_mobile=True, has_touch=True,
++            accept_downloads=False, service_workers="block")
++        await context.add_cookies([{"name": "atlas_client", "value": self.token, "url": self.origin,
++                                    "httpOnly": True, "secure": True, "sameSite": "Strict"}])
++        await context.expose_binding("__nomadField", lambda _source, kind: self.on_field(kind))
++        await context.add_init_script(PAGE_SCRIPT)
++        self.page = await context.new_page()
++        context.on("page", lambda page: self.service.spawn(page.close()))                         # no second windows
++        self.page.on("dialog", lambda dialog: self.service.spawn(self.on_dialog(dialog)))
++        self.page.on("framenavigated", self.on_navigated)
++        self.page.on("crash", lambda _: self.service.spawn(self.stop("Atlas's page stopped")))
++        self.cdp = await context.new_cdp_session(self.page)
++        answer = await self.page.goto(self.origin + "/", wait_until="domcontentloaded", timeout=45000)
++        if not answer or not answer.ok:
++            raise OSError(f"Atlas answered {answer.status if answer else 'nothing'}")
++        self.tasks.append(asyncio.create_task(self.watch_session()))
++        self.tasks.append(asyncio.create_task(self.look_after()))
++        self.tasks.append(asyncio.create_task(self.pass_touches()))
++
++    async def stop(self, why):
++        if self.over:
++            return
++        self.over = True
++        self.service.browsers.pop(self.client_id, None)
++        logger.info("view of NOMAD %s ended: %s", self.client_id, why)
++        if self.link:
++            await self.link.end(why)
++        for t in self.tasks:
++            if t is not asyncio.current_task():
++                t.cancel()
++        try:
++            if self.chrome:
++                await self.chrome.close()
++        except Exception:
++            pass
++        await self.service.rest()
++
++    # ── NOMAD comes and goes ─────────────────────────────────────────────
++    async def attach(self, link):
++        if self.link and self.link is not link:
++            await self.link.end("NOMAD connected again")
++        self.link = link
++        self.waiting = 0.0
++        await link.text("r")
++        await link.text(f"f{self.field}")
++        if self.question:
++            await link.text("q" + self.question.message[:300])
++        await self.show(True)
++
++    async def detach(self, link):
++        if self.link is link:
++            self.link = None
++            await self.show(False)
++            self.touch("c")
++
++    async def show(self, on):
++        """Pictures are only made while NOMAD shows them."""
++        async with self.lock:
++            self.shown = on
++            self.waiting = 0.0
++            if not on:
++                self.left_at = time.monotonic()
++                self.picture = None
++            if self.over or on == self.casting:
++                return
++            self.casting = on
++            if on:
++                await self.page.screencast.start(on_frame=self.on_picture, quality=QUALITY,
++                                                 size={"width": WIDTH, "height": HEIGHT})
++            else:
++                await self.page.screencast.stop()
++
++    async def watch_session(self):
++        """Holds a request open at Atlas, which answers the moment this NOMAD is removed."""
++        failures = 0
++        while True:
++            try:
++                status = await self.service.get("/api/nomad/view/wait", self.token)
++            except (OSError, asyncio.TimeoutError, ValueError):
++                status = 0
++            if status in (401, 403, 410):
++                await self.stop("This NOMAD was removed, or Atlas restarted")
++                return
++            failures = 0 if status == 200 else failures + 1
++            if failures > 5:
++                await self.stop("Atlas does not answer")
++                return
++            await asyncio.sleep(0 if status == 200 else 1)
++
++    async def look_after(self):
++        while True:
++            await asyncio.sleep(BEAT)
++            if self.link:
++                await self.link.text(".")
++            if self.waiting and time.monotonic() - self.waiting > 5:
++                self.waiting = 0.0          # a confirmation that was never sent must not stop the pictures
++                await self.pump()
++            if not self.shown and time.monotonic() - self.left_at > LINGER:
++                await self.stop("NOMAD left")
++                return
++
++    # ── pictures ─────────────────────────────────────────────────────────
++    async def on_picture(self, frame):
++        self.picture = frame["data"]        # newest wins
++        await self.pump()
++
++    async def pump(self):
++        if self.link and self.shown and self.picture and not self.waiting:
++            data, self.picture = self.picture, None
++            self.waiting = time.monotonic()
++            await self.link.picture(data)
++
++    # ── the page ─────────────────────────────────────────────────────────
++    async def on_field(self, kind):
++        self.field = kind if kind in (0, 1, 2) else 0
++        if self.link:
++            await self.link.text(f"f{self.field}")
++
++    async def on_dialog(self, dialog):
++        if dialog.type == "alert":
++            await dialog.accept()
++            if self.link:
++                await self.link.text("i" + dialog.message[:300])
++        elif dialog.type == "confirm" and self.link and not self.question:
++            self.question = dialog
++            await self.link.text("q" + dialog.message[:300])
++        else:
++            await dialog.dismiss()
++
++    def on_navigated(self, frame):
++        if frame == self.page.main_frame and not frame.url.startswith(self.origin + "/") and frame.url != "about:blank":
++            self.service.spawn(self.page.goto(self.origin + "/"))                                 # a link that leads out of Atlas
++
++    def touch(self, kind, x=0, y=0):
++        if kind == "d":
++            self.finger = True
++        elif not self.finger:
++            return
++        elif kind in "uc":
++            self.finger = False
++        if kind == "m" and self.touches and self.touches[-1][0] == "m":
++            self.touches.pop()              # the page is behind: only where the finger is now matters
++        self.touches.append((kind, x, y))
++        self.touched.set()
++
++    async def pass_touches(self):
++        names = {"d": "touchStart", "m": "touchMove", "u": "touchEnd", "c": "touchCancel"}
++        while True:
++            await self.touched.wait()
++            self.touched.clear()
++            while self.touches:
++                kind, x, y = self.touches.pop(0)
++                points = [{"x": x / SCALE, "y": y / SCALE}] if kind in "dm" else []
++                try:
++                    # Playwright's own touchscreen can only tap: no drags or long presses.
++                    await self.cdp.send("Input.dispatchTouchEvent", {"type": names[kind], "touchPoints": points})
++                except Exception as exc:
++                    logger.info("%s", str(exc).split("\n")[0][:200])
++
++    async def heard(self, message):
++        kind, rest = message[:1], message[1:]
++        if kind == "a":
++            self.waiting = 0.0
++            await self.pump()
++        elif kind in ("d", "m"):
++            x, y = (int(v) for v in rest.split())
++            self.touch(kind, min(max(x, 0), WIDTH - 1), min(max(y, 0), HEIGHT - 1))
++        elif kind in ("u", "c"):
++            self.touch(kind)
++        elif kind == "k":
++            await self.page.keyboard.insert_text(rest[:200])
++        elif kind == "K" and rest in ("Backspace", "Enter"):
++            await self.page.keyboard.press(rest)
++        elif kind == "h":
++            self.height = min(max(int(rest) // 16 * 16, 320), HEIGHT)
++            await self.page.set_viewport_size({"width": WIDTH, "height": self.height})
++        elif kind == "s":
++            await self.show(rest == "1")
++        elif kind in ("y", "n") and self.question:
++            question, self.question = self.question, None
++            await (question.accept() if kind == "y" else question.dismiss())
++
++
++class Link:
++    """The WebSocket to one NOMAD."""
++
++    def __init__(self, reader, writer):
++        self.reader, self.writer = reader, writer
++        self.ws = WSConnection(ConnectionType.SERVER)
++        self.open = False
++
++    async def send(self, event):
++        if self.open and not self.writer.is_closing():
++            self.writer.write(self.ws.send(event))
++            try:
++                await asyncio.wait_for(self.writer.drain(), 5)
++            except (OSError, asyncio.TimeoutError):
++                self.open = False
++                self.writer.close()
++
++    async def text(self, s):
++        await self.send(TextMessage(data=s))
++
++    async def picture(self, data):
++        await self.send(BytesMessage(data=data))
++
++    async def end(self, why):
++        if self.open:
++            await self.text("x" + why)
++            await self.send(CloseConnection(code=1000))
++        self.open = False
++        self.writer.close()
++
++
++class Service:
++    def __init__(self):
++        self.browsers = {}
++        self.starting = asyncio.Lock()
++        self._playwright = None
++        self._background = set()
++
++    def spawn(self, coroutine):
++        async def quietly():
++            try:
++                await coroutine
++            except Exception as exc:
++                logger.info("%s", str(exc).split("\n")[0][:200])
++        task = asyncio.ensure_future(quietly())
++        self._background.add(task)
++        task.add_done_callback(self._background.discard)
++
++    async def playwright(self):
++        if not self._playwright:
++            from playwright.async_api import async_playwright
++            self._playwright = await async_playwright().start()
++        return self._playwright
++
++    async def rest(self):
++        """Without a NOMAD only this small process stays."""
++        if not self.browsers and self._playwright and not self.starting.locked():
++            old, self._playwright = self._playwright, None
++            await old.stop()
++
++    async def get(self, path, token):
++        """GET from this Atlas through nginx. Returns the status."""
++        ctx = ssl.create_default_context()
++        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE                                # only root can listen on this port here
++        reader, writer = await asyncio.wait_for(
++            asyncio.open_connection("127.0.0.1", PORT, ssl=ctx, server_hostname=HOST), 10)
++        try:
++            writer.write(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {token}\r\n"
++                         "Connection: close\r\n\r\n".encode())
++            line = await asyncio.wait_for(reader.readline(), 40)
++            return int(line.split()[1]) if line.startswith(b"HTTP/") else 0
++        except IndexError:
++            return 0
++        finally:
++            writer.close()
++
++    async def browser_for(self, client_id, token):
++        async with self.starting:
++            browser = self.browsers.get(client_id)
++            if browser and browser.token != token:
++                await browser.stop("a new session")
++                browser = None
++            if browser:
++                return browser
++            if len(self.browsers) >= MOST:
++                raise RuntimeError("Too many NOMADs are showing Atlas")
++            if not os.access(BROWSER, os.X_OK):
++                raise RuntimeError("Atlas has no browser for NOMAD yet. Run its installer again")
++            browser = self.browsers[client_id] = Browser(self, client_id, token)
++            try:
++                await browser.start()
++            except Exception as exc:
++                logger.warning("the browser did not start: %s", str(exc).split("\n")[0][:300])
++                await browser.stop("Atlas could not open its page")
++                raise RuntimeError("Atlas could not open its page")
++            return browser
++
++    async def connected(self, reader, writer):
++        link, browser = Link(reader, writer), None
++        try:
++            while True:
++                data = await asyncio.wait_for(reader.read(65536), 60)
++                if not data:
++                    return
++                link.ws.receive_data(data)
++                for event in link.ws.events():
++                    if isinstance(event, Request):
++                        headers = {k.lower(): v.decode("latin-1") for k, v in event.extra_headers}
++                        client_id, token = headers.get(b"x-atlas-view-client"), headers.get(b"x-atlas-view")
++                        if not client_id or not token:                                            # did not come through nginx
++                            writer.write(link.ws.send(RejectConnection(status_code=403)))
++                            return
++                        writer.write(link.ws.send(AcceptConnection()))
++                        link.open = True
++                        browser = await self.begin(link, client_id, token)                        # NOMAD says nothing before "r"
++                        if not browser:
++                            return
++                    elif isinstance(event, TextMessage) and browser:
++                        try:
++                            await browser.heard(event.data)
++                        except (ValueError, IndexError):
++                            logger.info("a message from NOMAD made no sense")
++                        except Exception as exc:                                                  # the page may be going away
++                            logger.info("%s", str(exc).split("\n")[0][:200])
++                    elif isinstance(event, Ping):
++                        writer.write(link.ws.send(event.response()))
++                    elif isinstance(event, CloseConnection):
++                        return
++        except (OSError, asyncio.TimeoutError):
++            pass
++        except Exception as exc:
++            logger.info("the connection ended: %s", str(exc).split("\n")[0][:200])
++        finally:
++            link.open = False
++            if browser and not browser.over:
++                try:
++                    await browser.detach(link)
++                except Exception:
++                    pass
++            writer.close()
++
++    async def begin(self, link, client_id, token):
++        beat = asyncio.create_task(self.beat(link))
++        try:
++            browser = await self.browser_for(client_id, token)
++            await browser.attach(link)
++            return browser
++        except Exception as exc:
++            await link.end(str(exc) if isinstance(exc, RuntimeError) else "Atlas could not open its page")
++            return None
++        finally:
++            beat.cancel()
++
++    async def beat(self, link):
++        while True:
++            await link.text(".")
++            await asyncio.sleep(BEAT)
++
++    async def run(self):
++        try:
++            os.unlink(SOCKET)
++        except FileNotFoundError:
++            pass
++        old = os.umask(0o117)
++        server = await asyncio.start_unix_server(self.connected, SOCKET)
++        os.umask(old)
++        try:
++            os.chown(SOCKET, -1, grp.getgrnam("www-data").gr_gid)                                 # for nginx only
++        except (KeyError, PermissionError):
++            pass
++        stop = asyncio.Event()
++        for sig in (signal.SIGTERM, signal.SIGINT):
++            asyncio.get_running_loop().add_signal_handler(sig, stop.set)
++        logger.info("ready")
++        await stop.wait()
++        server.close()
++        for browser in list(self.browsers.values()):
++            await browser.stop("Atlas is restarting")
++
++
++if __name__ == "__main__":
++    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
++    asyncio.run(Service().run())
 diff --git a/pairing.py b/pairing.py
-index 9f0e76f..6153396 100644
+index 9f0e76f..20a2001 100644
 --- a/pairing.py
 +++ b/pairing.py
 @@ -43,7 +43,7 @@ import device_identity
@@ -416,8 +970,99 @@ index 9f0e76f..6153396 100644
  # Protocol the apps speak. 2: button colour + primary user; no hotspot proof.
  VERSION = 2
  
+@@ -173,6 +173,9 @@ def lookup(token):
+     if not token or len(token) > 200:
+         return None
+     th = _hash(token)
++    view = _view_client(th)
++    if view:
++        return view
+     now = time.monotonic()
+     with _lock:
+         hit = _cache.get(th)
+@@ -194,6 +197,48 @@ def lookup(token):
+     return client
+ 
+ 
++# ── a NOMAD's view of Atlas ──────────────────────────────────────────────
++# nomad_view.py shows Atlas's own page on a NOMAD handheld, in a browser that
++# runs here. That browser signs in with a view session: it stands for that
++# NOMAD's own paired client, always as a member (even if the NOMAD is the
++# primary user), lives in memory only, and ends when it is no longer renewed
++# or the NOMAD is removed. NOMAD's own token never reaches the browser.
++VIEW_TTL = 90
++_views = {}                     # client id -> {"token", "hash", "name", "ends"}
++
++
++def open_view(client):
++    """The view session token of a paired NOMAD: the running one, or a new one."""
++    now = time.monotonic()
++    with _lock:
++        view = _views.get(client["id"])
++        if not view or view["ends"] <= now:
++            token = secrets.token_urlsafe(32)
++            view = _views[client["id"]] = {"token": token, "hash": _hash(token), "name": client["name"]}
++        view["ends"] = now + VIEW_TTL
++        return view["token"]
++
++
++def renew_view(client):
++    """Keep a view session. False once it has ended."""
++    with _lock:
++        view = _views.get(client["id"])
++        if not view or view["hash"] != client["token_hash"] or view["ends"] <= time.monotonic():
++            return False
++        view["ends"] = time.monotonic() + VIEW_TTL
++        return True
++
++
++def _view_client(token_hash):
++    now = time.monotonic()
++    with _lock:
++        for client_id, view in _views.items():
++            if view["ends"] > now and hmac.compare_digest(view["hash"], token_hash):
++                return {"id": client_id, "name": view["name"], "kind": "nomad", "role": MEMBER, "view": True,
++                        "created": 0, "last_seen": 0, "token_hash": token_hash}
++    return None
++
++
+ def list_clients():
+     owner_id()                       # repair a missing primary before showing roles
+     rows = db.get_db().execute(
+@@ -208,6 +253,7 @@ def revoke(client_id):
+     conn.commit()
+     with _lock:
+         _cache.clear()
++        _views.pop(client_id, None)
+     return cur.rowcount > 0
+ 
+ 
+@@ -218,6 +264,7 @@ def revoke_all():
+     conn.commit()
+     with _lock:
+         _cache.clear()
++        _views.clear()
+         _color["requests"].clear()
+         _color["press_until"] = 0.0
+ 
+diff --git a/requirements.lock b/requirements.lock
+index 40b51e6..d82df33 100644
+--- a/requirements.lock
++++ b/requirements.lock
+@@ -26,9 +26,11 @@ numpy==1.26.4 --hash=sha256:9fad7dcb1aac3c7f0584a5a8133e3a43eeb2fe127f47e3632d43
+ ordered-set==4.1.0 --hash=sha256:046e1132c71fcf3330438a539928932caf51ddbc582496833e23de611de14562
+ packaging==24.0 --hash=sha256:2ddfb553fdf02fb784c234c7ba6ccc288296ceabec964ad2eae3777778130bc5
+ pillow==10.2.0 --hash=sha256:52a50aa3fb3acb9cf7213573ef55d31d6eca37f5709c69e6858fe3bc04a5c2a2
++playwright==1.66.0 --hash=sha256:105f31249b7033963135601b312c7433389845bd2cabbd73e2f5fd6e2b3e67f3
+ protobuf==7.35.1 --hash=sha256:11d6b0ec246892d85215b0a13ca6e0233cf5284b68f0ac02646427f4ff88a799
+ psutil==7.2.2 --hash=sha256:b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e
+ pycparser==3.0 --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
++pynacl==1.6.2 --hash=sha256:26bfcd00dcf2cf160f122186af731ae30ab120c18e8375684ec2670dccd28130
+ pynmea2==1.19.0 --hash=sha256:5138558b4fb5daa587b2c17de99eb43df0297039de1c98010c996624abfb00eb
+ pypubsub==4.0.7 --hash=sha256:89c3e274e634fea19de881bb45152815d9c1aaa0120215f85200ba56843372f4
+ pyserial==3.5 --hash=sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0
 diff --git a/requirements.txt b/requirements.txt
-index 8f7ddd8..b0f0793 100644
+index 8f7ddd8..89d375d 100644
 --- a/requirements.txt
 +++ b/requirements.txt
 @@ -4,6 +4,8 @@ flask-limiter>=3.5.0
@@ -429,6 +1074,201 @@ index 8f7ddd8..b0f0793 100644
  # cffi: required by PyNaCl (meshtastic's crypto). Was missing on the box and
  # flagged by `pip check`; pin a floor so fresh installs always pull it.
  cffi>=1.16
+@@ -20,3 +22,6 @@ Pillow>=10.0
+ numpy>=1.26,<3
+ psutil>=5.9,<8
+ PyPubSub>=4.0.3,<5
++# Runs Atlas's page for a NOMAD handheld (nomad_view.py). Each version works
++# with one browser build: change tools/install/stages/35-nomad-view.sh with it.
++playwright==1.66.0
+diff --git a/system/bin/atlas-launch b/system/bin/atlas-launch
+index f55ca5c..926dd3d 100755
+--- a/system/bin/atlas-launch
++++ b/system/bin/atlas-launch
+@@ -14,4 +14,5 @@ if [ -z "$R" ] || [ ! -x "$R/venv/bin/python3" ]; then
+ fi
+ cd "$R"
+ # -E: ignore PYTHON* environment variables; -s: no user site-packages.
+-exec "$R/venv/bin/python3" -E -s "$R/app.py" "$@"
++# ATLAS_PROGRAM: another program of the same release (atlas-nomad-view.service).
++exec "$R/venv/bin/python3" -E -s "$R/${ATLAS_PROGRAM:-app.py}" "$@"
+diff --git a/system/files.json b/system/files.json
+index 24f4d34..302f201 100644
+--- a/system/files.json
++++ b/system/files.json
+@@ -7,6 +7,12 @@
+       "kind": "systemd",
+       "template": true
+     },
++    {
++      "src": "systemd/atlas-nomad-view.service",
++      "dst": "/etc/systemd/system/atlas-nomad-view.service",
++      "mode": "0644",
++      "kind": "systemd"
++    },
+     {
+       "src": "systemd/atlas-helper.socket",
+       "dst": "/etc/systemd/system/atlas-helper.socket",
+@@ -217,6 +223,7 @@
+     "atlas-firstboot.service",
+     "atlas-firewall.service",
+     "atlas-control.service",
++    "atlas-nomad-view.service",
+     "zram-swap.service"
+   ],
+   "remove": [
+diff --git a/system/nginx/atlas.conf b/system/nginx/atlas.conf
+index f77bf96..8505c14 100644
+--- a/system/nginx/atlas.conf
++++ b/system/nginx/atlas.conf
+@@ -147,6 +147,40 @@ server {
+         include /etc/nginx/snippets/atlas-proxy.conf;
+         proxy_read_timeout 30s;
+     }
++    # ── Atlas's page on a NOMAD handheld (nomad_view.py) ────────────────
++    # The app checks NOMAD's token and answers with a short view session. Only
++    # that goes on to the view service: it never sees NOMAD's own token.
++    location = /api/nomad/view/open {
++        internal;
++        proxy_pass http://127.0.0.1:5000;
++        proxy_pass_request_body off;
++        proxy_set_header Content-Length     "";
++        proxy_set_header Host               $host;
++        proxy_set_header X-Real-IP          $remote_addr;
++        proxy_set_header X-Forwarded-Proto  $scheme;
++        proxy_set_header X-Atlas-Local-Addr $server_addr;
++        include          @ATLAS_PROXY_SECRET_CONF@;
++        proxy_connect_timeout 5s;
++    }
++    location = /nomad-view {
++        limit_req zone=atlas_api burst=20 nodelay;
++        auth_request     /api/nomad/view/open;
++        auth_request_set $nomad_view   $upstream_http_x_atlas_view;
++        auth_request_set $nomad_client $upstream_http_x_atlas_view_client;
++        proxy_pass http://unix:/run/atlas-nomad-view/socket:/;
++        proxy_http_version 1.1;
++        proxy_set_header Host                $host;
++        proxy_set_header Upgrade             $http_upgrade;
++        proxy_set_header Connection          $connection_upgrade;
++        proxy_set_header Authorization       "";
++        proxy_set_header Cookie              "";
++        proxy_set_header X-Atlas-View        $nomad_view;
++        proxy_set_header X-Atlas-View-Client $nomad_client;
++        proxy_buffering    off;
++        proxy_read_timeout 60s;
++        proxy_send_timeout 10s;
++        access_log off;
++    }
+     location /api/ {
+         limit_req zone=atlas_api burst=100 nodelay;
+         include /etc/nginx/snippets/atlas-proxy.conf;
+diff --git a/system/systemd/atlas-nomad-view.service b/system/systemd/atlas-nomad-view.service
+new file mode 100644
+index 0000000..9311e79
+--- /dev/null
++++ b/system/systemd/atlas-nomad-view.service
+@@ -0,0 +1,57 @@
++# Managed by the Atlas updater — replaced on every update.
++# Shows Atlas's page on a NOMAD handheld (nomad_view.py). Without a NOMAD it is
++# one small idle process; the browser runs only while a NOMAD shows Atlas.
++[Unit]
++Description=Atlas's page for a NOMAD handheld
++After=atlas-control.service
++PartOf=atlas-control.service
++
++[Service]
++Type=simple
++# An account of its own that exists only while this runs: no access to Atlas's
++# files, secrets, radio or root helper. The firewall keeps it off the app's port.
++DynamicUser=yes
++# nginx (www-data) reaches its socket.
++SupplementaryGroups=www-data
++RuntimeDirectory=atlas-nomad-view
++RuntimeDirectoryMode=0750
++Group=www-data
++Environment=ATLAS_PROGRAM=nomad_view.py
++Environment=PYTHONUNBUFFERED=1
++Environment=HOME=/tmp
++ExecStart=/usr/local/lib/atlas/bin/atlas-launch
++Restart=always
++RestartSec=5
++# Ray and the app come first.
++Nice=10
++CPUWeight=20
++MemoryHigh=1200M
++MemoryMax=1500M
++OOMScoreAdjust=600
++TasksMax=400
++# This Atlas and nothing else.
++IPAddressDeny=any
++IPAddressAllow=localhost
++RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
++NoNewPrivileges=yes
++PrivateTmp=yes
++PrivateDevices=yes
++ProtectSystem=strict
++ProtectHome=yes
++ProtectProc=invisible
++ProtectKernelTunables=yes
++ProtectKernelModules=yes
++ProtectKernelLogs=yes
++ProtectControlGroups=yes
++ProtectClock=yes
++ProtectHostname=yes
++LockPersonality=yes
++RestrictRealtime=yes
++RestrictSUIDSGID=yes
++RestrictNamespaces=yes
++SystemCallArchitectures=native
++CapabilityBoundingSet=
++# Not used: MemoryDenyWriteExecute (a browser compiles JavaScript).
++
++[Install]
++WantedBy=atlas-control.service
+diff --git a/tests/test_installer.py b/tests/test_installer.py
+index d99857e..5b69e29 100644
+--- a/tests/test_installer.py
++++ b/tests/test_installer.py
+@@ -115,6 +115,9 @@ case "$1" in
+ esac
+ '''
+ 
++VIEW_BUILD = re.search(r'VIEW_BUILD="([\d.]+)"',
++                       open(os.path.join(REPO, "tools/install/stages/35-nomad-view.sh")).read()).group(1)
++
+ STUBS = ("systemctl", "apt-get", "dpkg", "swapon", "swapoff", "mkswap", "dd", "sysctl", "modprobe", "ollama",
+          "osrm-routed", "osrm-extract", "osrm-partition", "osrm-customize", "curl", "wget", "chown", "useradd",
+          "usermod", "rsync", "nmcli", "osmium", "smartctl", "bluetoothctl", "sudo", "dtc", "ldconfig", "sleep")
+@@ -159,6 +162,7 @@ class Unit:
+         self._write(os.path.join(app, "pmtiles"), "#!/bin/sh\n", 0o755)
+         self._write(os.path.join(app, "venv/bin/python3"), "#!/bin/sh\nexit 0\n", 0o755)
+         self._write(r("/usr/local/share/osrm/profiles/car.lua"), "")
++        self._write(r(f"/opt/atlas/browser/{VIEW_BUILD}/chrome-headless-shell"), "", 0o755)
+         os.makedirs(r("/usr/local/share/osrm/profiles/lib"))
+         self.bundle = os.path.join(self.tmp, "release")
+         self._write(os.path.join(self.bundle, "atlas-release.json"), json.dumps({"version": "1.2.3", "seq": 5}))
+@@ -316,6 +320,21 @@ class InstallerTests(unittest.TestCase):
+         self.assertEqual(len(installs), 1)
+         self.assertEqual(installs[0][-2:], ["osmium-tool", "sqlite3"])
+ 
++    def test_the_browser_for_nomad_is_optional_but_never_a_wrong_file(self):
++        u = self.u
++        browser = u.p(f"/opt/atlas/browser/{VIEW_BUILD}")
++        shutil.rmtree(browser)
++        r = u.run("--only", "35")                              # no Internet: Atlas installs without it, and says so
++        self.assertOk(r)
++        self.assertIn("a NOMAD handheld can't show Atlas's page yet", r.out)
++        self.assertFalse(os.path.lexists(u.p("/opt/atlas/browser/chrome-headless-shell")))
++        os.unlink(os.path.join(u.bin, "wget"))
++        u._write(os.path.join(u.bin, "wget"), '#!/bin/sh\necho "something else" > "$3"\n', 0o755)
++        r = u.run("--only", "35")
++        self.assertNotEqual(r.returncode, 0)
++        self.assertIn("not the expected file", r.out)
++        self.assertFalse(os.path.exists(browser))
++
+     def test_unknown_state_is_refused_before_any_work(self):
+         r = self.u.run("--states", "MD XX")
+         self.assertEqual(r.returncode, 1)
 diff --git a/tests/test_nomad_link.py b/tests/test_nomad_link.py
 new file mode 100644
 index 0000000..37e2158
@@ -571,3 +1411,170 @@ index 0000000..37e2158
 +        self.assertEqual(self.get("/api/nomad/next").status_code, 403)
 +        self.client = self.app.app.test_client()
 +        self.assertEqual(self.get("/api/nomad/next").status_code, 401)
+diff --git a/tests/test_nomad_view.py b/tests/test_nomad_view.py
+new file mode 100644
+index 0000000..1fbc276
+--- /dev/null
++++ b/tests/test_nomad_view.py
+@@ -0,0 +1,105 @@
++"""The view session behind Atlas's page on a NOMAD handheld: who gets one, what it may do, and when it ends.
++The service itself (nomad_view.py) is tested with a real browser and nginx in NOMAD's repository, sim/test_view.py."""
++import json
++import os
++import re
++import time
++import unittest
++from unittest import mock
++
++import pairing
++from test_pairing import BASE, ENV, PairingTestBase
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++
++class ViewSessionTests(PairingTestBase):
++    def setUp(self):
++        super().setUp()
++        self.nomad_first = pairing._issue("NOMAD", "nomad", "test")       # paired first: the primary user
++        self.phone = pairing._issue("Phone", "android", "test")
++        self.call = self.app.app.test_client(use_cookies=False)
++
++    def ask(self, method, path, token, **kw):
++        return self.call.open(path, method=method, base_url=BASE, environ_base=ENV,
++                              headers={"Authorization": f"Bearer {token}"}, **kw)
++
++    def open(self):
++        r = self.ask("GET", "/api/nomad/view/open", self.nomad_first[1])
++        self.assertEqual(r.status_code, 204)
++        self.assertEqual(r.headers["X-Atlas-View-Client"], self.nomad_first[0])
++        return r.headers["X-Atlas-View"]
++
++    def test_only_a_nomad_gets_one(self):
++        self.assertEqual(self.call.get("/api/nomad/view/open", base_url=BASE, environ_base=ENV).status_code, 401)
++        self.assertEqual(self.ask("GET", "/api/nomad/view/open", self.phone[1]).status_code, 403)
++        view = self.open()
++        self.assertNotEqual(view, self.nomad_first[1])
++        self.assertEqual(self.open(), view)                               # coming back quickly keeps the page
++        for path in ("/api/nomad/view/open", "/api/nomad/next"):         # a view can't make views, or read Wi-Fi passwords
++            self.assertEqual(self.ask("GET", path, view).status_code, 403)
++        self.assertEqual(self.ask("GET", "/api/nomad/view/wait", self.phone[1]).status_code, 403)
++
++    def test_it_is_that_nomad_but_never_the_primary_user(self):
++        view = self.open()
++        c = self.app.app.test_client()
++        c.set_cookie(pairing.COOKIE, view, domain="192.168.1.20", secure=True)
++        status = c.get("/api/pair/status", base_url=BASE, environ_base=ENV).get_json()
++        self.assertEqual((status["client"]["id"], status["client"]["role"]), (self.nomad_first[0], "member"))
++        self.assertTrue(status["csrf"])
++        phone = f"/api/pair/clients/{self.phone[0]}"
++        self.assertEqual(self.ask("DELETE", phone, view).status_code, 403)
++        self.assertEqual(self.ask("POST", phone + "/primary", view, json={}).status_code, 403)
++        self.assertEqual(self.ask("DELETE", f"/api/pair/clients/{self.nomad_first[0]}", view).status_code, 409)
++        self.assertEqual(self.ask("GET", "/api/nodes", view).status_code, 200)
++
++    def test_removing_the_nomad_ends_it_at_once(self):
++        view = self.open()
++        self.assertEqual(self.ask("GET", "/api/nodes", view).status_code, 200)
++        started = time.monotonic()
++        with mock.patch.object(self.app.atlas_blocking, "sleep", lambda _s: pairing.revoke(self.nomad_first[0])):
++            self.assertEqual(self.ask("GET", "/api/nomad/view/wait", view).status_code, 410)
++        self.assertLess(time.monotonic() - started, 2)
++        self.assertEqual(self.ask("GET", "/api/nodes", view).status_code, 401)
++        self.assertEqual(self.ask("GET", "/api/nomad/view/open", self.nomad_first[1]).status_code, 401)
++
++    def test_it_ends_when_nobody_keeps_it(self):
++        view = self.open()
++        later = time.monotonic() + pairing.VIEW_TTL + 1
++        with mock.patch.object(pairing.time, "monotonic", lambda: later):
++            self.assertIsNone(pairing.lookup(view))
++        view = self.open()
++        pairing.revoke_all()
++        self.assertIsNone(pairing.lookup(view))
++
++
++class ViewServiceFiles(unittest.TestCase):
++    def read(self, *path):
++        with open(os.path.join(REPO, *path), encoding="utf-8") as f:
++            return f.read()
++
++    def test_nginx_never_passes_on_nomads_token(self):
++        conf = self.read("system", "nginx", "atlas.conf")
++        block = re.search(r"location = /nomad-view \{(.*?)\n    \}", conf, re.S).group(1)
++        self.assertIn('proxy_set_header Authorization       "";', block)
++        self.assertIn('proxy_set_header Cookie              "";', block)
++        self.assertIn("auth_request     /api/nomad/view/open;", block)
++        self.assertRegex(conf, r"location = /api/nomad/view/open \{\s+internal;")
++
++    def test_the_service_is_confined(self):
++        unit = self.read("system", "systemd", "atlas-nomad-view.service")
++        for line in ("DynamicUser=yes", "IPAddressDeny=any", "IPAddressAllow=localhost", "MemoryMax=1500M",
++                     "NoNewPrivileges=yes", "CapabilityBoundingSet="):
++            self.assertIn(line + "\n", unit)
++        users = json.loads(self.read("system", "firewall", "policy.json"))["app_port_users"]
++        self.assertEqual(users, ["root", "www-data", "atlas"])           # not the browser
++
++    def test_the_browser_fits_playwright(self):
++        stage = self.read("tools", "install", "stages", "35-nomad-view.sh")
++        version = re.search(r"^playwright==(\S+)$", self.read("requirements.txt"), re.M).group(1)
++        self.assertIn(f"playwright=={version} (requirements.txt)", stage)
++        self.assertRegex(self.read("requirements.lock"), rf"(?m)^playwright=={re.escape(version)} --hash=sha256:")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/install/stages/35-nomad-view.sh b/tools/install/stages/35-nomad-view.sh
+new file mode 100644
+index 0000000..22895df
+--- /dev/null
++++ b/tools/install/stages/35-nomad-view.sh
+@@ -0,0 +1,50 @@
++# 35 — The browser that shows Atlas's page on a NOMAD handheld (nomad_view.py).
++# One exact build, checked against its hash. After this it needs no Internet.
++section "Browser for NOMAD"
++
++# The build that playwright==1.66.0 (requirements.txt) is made for.
++VIEW_BUILD="160.0.8195.19"
++VIEW_SHA256="ed459b696ed0f854e19facbd7f231b2282f1d707fe0c48d153e8ba4e872c846b"
++VIEW_URL="https://storage.googleapis.com/chrome-for-testing-public/$VIEW_BUILD/linux-arm64/chrome-headless-shell-linux-arm64.zip"
++VIEW_DIR="$R/opt/atlas/browser"
++
++VIEW_PKGS=(
++    libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libdbus-1-3
++    libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1
++    libxkbcommon0 libgbm1 libexpat1 libudev1 libasound2t64 fonts-liberation unzip
++)
++MISSING_PKGS=()
++for p in "${VIEW_PKGS[@]}"; do
++    dpkg -s "$p" >/dev/null 2>&1 || MISSING_PKGS+=("$p")
++done
++# Atlas works without it, so a failed download is a warning. A wrong file is not.
++VIEW_OK=1
++if [[ ${#MISSING_PKGS[@]} -gt 0 ]]; then
++    info "Installing the browser's libraries ..."
++    export DEBIAN_FRONTEND=noninteractive
++    { retry 3 15 apt-get update -qq && retry 3 15 apt-get install -y -qq --no-install-recommends "${MISSING_PKGS[@]}" >/dev/null; } || VIEW_OK=""
++fi
++
++if [[ -x "$VIEW_DIR/$VIEW_BUILD/chrome-headless-shell" ]]; then
++    log "Browser $VIEW_BUILD already installed"
++elif [[ -n "$VIEW_OK" ]]; then
++    info "Downloading the browser (about 130 MB) ..."
++    VIEW_TMP="$(mktemp -d)"
++    if retry 3 15 wget -q -O "$VIEW_TMP/browser.zip" "$VIEW_URL"; then
++        echo "$VIEW_SHA256  $VIEW_TMP/browser.zip" | sha256sum -c --status \
++            || die "The downloaded browser is not the expected file. Nothing was installed."
++        unzip -q "$VIEW_TMP/browser.zip" -d "$VIEW_TMP"
++        mkdir -p "$VIEW_DIR"
++        rm -rf "${VIEW_DIR:?}/$VIEW_BUILD"
++        chmod -R a+rX,go-w "$VIEW_TMP/chrome-headless-shell-linux-arm64"
++        mv "$VIEW_TMP/chrome-headless-shell-linux-arm64" "$VIEW_DIR/$VIEW_BUILD"
++        log "Browser $VIEW_BUILD installed"
++    else
++        VIEW_OK=""
++    fi
++    rm -rf "$VIEW_TMP"
++fi
++if [[ -x "$VIEW_DIR/$VIEW_BUILD/chrome-headless-shell" ]]; then
++    ln -sfn "$VIEW_BUILD/chrome-headless-shell" "$VIEW_DIR/chrome-headless-shell"
++fi
++[[ -n "$VIEW_OK" ]] || warn "The browser could not be installed: a NOMAD handheld can't show Atlas's page yet. Re-run with --only 35 and Internet."

@@ -77,16 +77,88 @@ class Router {
   }
   bool broken = false;
   struct Place { char label[96]; Point at; uint8_t kind; float km; };
-  // Prefix search over cities, streets and named places, closest and most important first.
+  // Prefix search over cities, streets and named places, closest and most important first. In slices, because two letters can
+  // match 300,000 places: find(), then findMore() until it returns false, then found().
+  void find(const char *text, Point near) {
+    char key[64]; size_t n = 0; bool sp = false; for (const char *c = text; *c && n < 60; c++) { unsigned char u = *c; if (isalnum(u) || u >= 0x80) { if (sp && n) key[n++] = ' '; sp = false; key[n++] = tolower(u); } else if (u != '\'' && u != '.') sp = true; } key[n] = 0; foundTop_.clear();
+    findAt_ = findEnd_ = 0;
+    findNear_ = near;
+    if (!n) {
+      return;
+    }
+    char t[160];
+    auto first = [&](uint32_t lo, auto &&past) {        // the first place from lo on for which past(its name) holds
+      uint32_t hi = H.places.count;
+      while (lo < hi) {
+        uint32_t m = (lo + hi) / 2;
+        str(H.placeText, place(m).text, t, sizeof t);
+        if (past(t)) {
+          hi = m;
+        } else {
+          lo = m + 1;
+        }
+      }
+      return lo;
+    };
+    findAt_ = first(0, [&](const char *name) { return strncmp(name, key, n) >= 0; });
+    findWhole_ = first(findAt_, [&](const char *name) { return strcmp(name, key) > 0; });                 // up to here: exactly what was typed
+    findEnd_ = first(findAt_, [&](const char *name) { return strncmp(name, key, n) > 0; });
+  }
+  // The US has thousands of Main Streets, so every match is weighed. That needs no names, only these small records, read in one go.
+  bool findMore(uint32_t most, int max) {
+    static const float WEIGHT[] = {.05f, .12f, .3f, .6f, 1, 1};
+    const float squeeze = cosf(findNear_.lat * 1e-6f * float(M_PI / 180));
+    std::vector<PlaceRec> some(512);
+    for (const uint32_t stop = std::min(findEnd_, findAt_ + most); findAt_ < stop;) {
+      const uint32_t have = std::min<uint32_t>(stop - findAt_, some.size());
+      if (!store.readRaw(H.places.off + 16ull * findAt_, some.data(), have * sizeof(PlaceRec))) {
+        findEnd_ = findAt_;
+        break;
+      }
+      for (uint32_t k = 0; k < have; k++) {
+        const PlaceRec &r = some[k];
+        const float dy = float(r.lat - findNear_.lat), dx = float(r.lon - findNear_.lon) * squeeze;
+        const float km = sqrtf(dy * dy + dx * dx) * 1.112e-4f;
+        const float s = (km + 1) * WEIGHT[std::min<int>(r.rank, 5)] * (findAt_ + k < findWhole_ ? .4f : 1);
+        if (int(foundTop_.size()) == max && s >= foundTop_.back().s) {
+          continue;
+        }
+        Found c{s, findAt_ + k};
+        foundTop_.insert(std::upper_bound(foundTop_.begin(), foundTop_.end(), c, [](const Found &a, const Found &b) { return a.s < b.s; }), c);
+        if (int(foundTop_.size()) > max) {
+          foundTop_.pop_back();
+        }
+      }
+      findAt_ += have;
+    }
+    return findAt_ < findEnd_;
+  }
+  int found(Place *out) {
+    char t[160];
+    int k = 0;
+    for (auto &c : foundTop_) {
+      PlaceRec r = place(c.i);
+      str(H.placeText, r.text, t, sizeof t);
+      str(H.placeText, r.text + strlen(t) + 1, out[k].label, sizeof out[k].label);
+      out[k].at = {r.lat, r.lon};
+      out[k].kind = r.kind;
+      out[k].km = distM(findNear_, out[k].at) / 1000;
+      k++;
+    }
+    return k;
+  }
   int search(const char *text, Point near, Place *out, int max) {
-    char key[64]; size_t n = 0; bool sp = false; for (const char *c = text; *c && n < 60; c++) { unsigned char u = *c; if (isalnum(u) || u >= 0x80) { if (sp && n) key[n++] = ' '; sp = false; key[n++] = tolower(u); } else if (u != '\'' && u != '.') sp = true; } key[n] = 0; if (!n) return 0;
-    uint32_t lo = 0, hi = H.places.count; char t[160]; auto rec = [&](uint32_t i) { return store.get<PlaceRec>(H.places.off + 16ull * i); };
-    while (lo < hi) { uint32_t m = (lo + hi) / 2; PlaceRec r = rec(m); str(H.placeText, r.text, t, sizeof t); if (strncmp(t, key, n) < 0) lo = m + 1; else hi = m; }
-    struct C { double s; uint32_t i; }; std::vector<C> top;
-    for (uint32_t i = lo; i < H.places.count && i < lo + 3000; i++) { PlaceRec r = rec(i); str(H.placeText, r.text, t, sizeof t); if (strncmp(t, key, n)) break; double km = distM(near, {r.lat, r.lon}) / 1000, w[] = {.05, .12, .3, .6, 1, 1}; double s = (km + 1) * w[std::min<int>(r.rank, 5)] * (strlen(t) == n ? .4 : 1); C c{s, i}; auto it = std::upper_bound(top.begin(), top.end(), c, [](const C &a, const C &b) { return a.s < b.s; }); if (it - top.begin() < max) { top.insert(it, c); if ((int)top.size() > max) top.pop_back(); } }
-    int k = 0; for (auto &c : top) { PlaceRec r = rec(c.i); str(H.placeText, r.text, t, sizeof t); str(H.placeText, r.text + strlen(t) + 1, out[k].label, sizeof out[k].label); out[k].at = {r.lat, r.lon}; out[k].kind = r.kind; out[k].km = distM(near, out[k].at) / 1000; k++; } return k;
+    find(text, near);
+    while (findMore(NONE / 2, max)) {
+    }
+    return found(out);
   }
  private:
+  struct Found { float s; uint32_t i; };
+  std::vector<Found> foundTop_;
+  uint32_t findAt_ = 0, findWhole_ = 0, findEnd_ = 0;
+  Point findNear_{};
+  PlaceRec place(uint32_t i) { return store.get<PlaceRec>(H.places.off + 16ull * i); }
   struct Lab { uint32_t node, dist, parent, via; uint8_t root, done; }; struct Pack { uint32_t a, b, via; };
   struct Side { std::vector<Lab> labs; std::vector<uint32_t> hash; std::vector<std::pair<uint32_t, uint32_t>> heap;
     void clear() { labs.clear(); hash.assign(1024, NONE); heap.clear(); }

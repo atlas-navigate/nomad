@@ -1,0 +1,41 @@
+MAP DATA ON THE NOMAD CARD
+==========================
+
+Map data (c) OpenStreetMap contributors.
+Available under the Open Database License (ODbL) 1.0.
+  https://www.openstreetmap.org/copyright
+  https://opendatacommons.org/licenses/odbl/1-0/
+
+Roads and search:  made from OpenStreetMap extracts by Geofabrik (https://www.geofabrik.de).
+Drawn map:         Protomaps basemap (https://protomaps.com), made from OpenStreetMap,
+                   with Natural Earth (public domain) and land cover from the Daylight
+                   Map Distribution, which is derived from ESA WorldCover 2020:
+                   (c) ESA WorldCover project / Contains modified Copernicus Sentinel
+                   data (2020) processed by ESA WorldCover consortium. CC BY 4.0,
+                   https://creativecommons.org/licenses/by/4.0/
+
+
+WHAT THIS MEANS, IN PLAIN WORDS
+-------------------------------
+
+For yourself: use the card as you like.
+
+If you give away or sell cards, or devices with a card in them:
+
+1. Say where the data comes from. Keep "(c) OpenStreetMap contributors" where people
+   see it. NOMAD shows it under Settings, About. Put this file with the card too.
+
+2. The card very likely counts as a database made from OpenStreetMap. The license then
+   asks you to let everyone who receives it have that database under the same license:
+   they may copy it, change it and pass it on.
+
+3. If someone who received a card asks, give them the database, or the way to make it:
+   this file, the sources and dates in MAP_CONTENTS.md, and card-tools/ from NOMAD's
+   source code. Keep the image of every version you sell.
+
+4. Do not lock the card so that people cannot use those rights, unless you also
+   offer the same data without the lock.
+
+5. This is about the map data only. It does not cover NOMAD's software.
+
+This explanation is not legal advice. HAVE IT CHECKED BY A LAWYER BEFORE YOU SELL.

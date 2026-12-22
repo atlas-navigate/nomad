@@ -98,6 +98,7 @@ static Http https(const std::string &ip, const char *method, const std::string &
   mbedtls_ssl_free(&ssl); mbedtls_ssl_config_free(&conf); mbedtls_net_free(&net); return r;
 }
 static bool aead(const std::string &k, const std::string &n, const std::string &a, const std::string &in, std::string &out, bool seal) { return chachapoly(k, n, a, in, out, seal); }
+#include "atlas_screen.h"
 
 // ---------------------------------------------------------------- ATLAS task (own core, may block)
 static AtlasHal hal() {
@@ -117,7 +118,7 @@ static AtlasHal hal() {
   h.beacon = [](uint32_t ms) { WiFiUDP u; std::string r; if (!u.begin(5050)) return r; IPAddress bc = WiFi.localIP(); IPAddress m = WiFi.subnetMask(); for (int i = 0; i < 4; i++) bc[i] |= ~m[i]; u.beginPacket(bc, 5050); u.write((const uint8_t *)"ATLAS-DISCOVER", 14); u.endPacket(); uint32_t t = millis(); while (millis() - t < ms) { int n = u.parsePacket(); if (n > 0) { std::string b(n, 0); u.read((uint8_t *)&b[0], n); if (b[0] == '{') { r = b; break; } } delay(20); } u.stop(); return r; };
   h.https = https; h.aead = aead; h.random = [](uint8_t *p, size_t n) { esp_fill_random(p, n); }; h.mesh = [](uint32_t to, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); outMesh.push_back({to, d}); }; h.save = [](const std::string &s) { prefs.putString("atlas", s.c_str()); }; h.log = [](const std::string &s) { log_i("ATLAS: %s", s.c_str()); }; return h;
 }
-static void publish(const char *msg = "") { std::lock_guard<std::mutex> g(linkLock); Status &s = fromLink; linkNews = true; if (*msg) linkToast = msg; s.atlas = link_->state; s.atlasName = link_->name; s.atlasHost = link_->host; s.pairCode = link_->code; s.atlasWifi = WiFi.SSID().c_str(); }
+static void publish(const char *msg = "") { std::lock_guard<std::mutex> g(linkLock); Status &s = fromLink; linkNews = true; if (*msg) linkToast = msg; s.atlas = link_->state; s.atlasName = link_->name; s.atlasHost = link_->host; s.pairCode = link_->code; s.atlasWifi = WiFi.SSID().c_str(); if (atlasView) { bool on = link_->state == AtlasLink::ONLINE; atlasView->target(on ? link_->lastIp : "", on ? link_->token : "", on ? link_->pin : ""); } }
 static Net atlasHotspot() {                                                  // factory hotspot: "atlas-xxxxxxxxx.local", password is the code in the name
   std::vector<WifiSeen> seen;
   wifiWait(wifi->scan(WifiManager::USER), 30000, &seen);
@@ -168,6 +169,7 @@ static void loadChoices() {
   c.screenSecs = prefs.getUShort("screenoff", c.screenSecs);
   c.batteryMah = prefs.getUShort("mah", c.batteryMah);
   c.openAtlas = prefs.getBool("openatlas", c.openAtlas);
+  c.atlasTold = prefs.getBool("atlastold", c.atlasTold);
   c.zone = prefs.getUChar("zone", 0);
   app->night = prefs.getBool("night", true);
   app->st.hour24 = prefs.getBool("hour24", false);
@@ -179,6 +181,7 @@ static void saveChoices() {
   prefs.putUShort("screenoff", c.screenSecs);
   prefs.putUShort("mah", c.batteryMah);
   prefs.putBool("openatlas", c.openAtlas);
+  prefs.putBool("atlastold", c.atlasTold);
   prefs.putUChar("zone", c.zone);
   prefs.putBool("night", app->night);
   prefs.putBool("hour24", app->st.hour24);
@@ -333,6 +336,7 @@ void setup() {
   loadRadio();
   wifi = app->wifi = new WifiManager(wifiHal());
   wifi->load(prefs.getString("wifi", "").c_str());
+  startAtlasView(*app);
   app->scan.hal = scanHal();
   app->onChipUpdate = chipUpdate;
   loadBattery();
@@ -387,7 +391,7 @@ static void batteryEmpty() {
 }
 
 void loop() {
-  static uint32_t timeAt = 0, beat = 0, sync = 0, pos = 0, bat = 0, drawn = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
+  static uint32_t timeAt = 0, beat = 0, sync = 0, pos = 0, bat = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
   while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) wallClock.set(GPS_TIME, nmea.fix.utc, ms), timeAt = ms; app->onFix(nmea.fix); } }
   if (!nmea.sentences && ms - gpsSince > 2500) { gpsTry = (gpsTry + 1) % 3; GpsPort.updateBaudRate(gpsBauds[gpsTry]); gpsSince = ms; }          // find the module's speed
   { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - timeAt > 5000 && timeAt) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
@@ -425,8 +429,13 @@ void loop() {
   }
   static bool btn = false; bool bn = !digitalRead(BTN_ACTION); if (bn && !btn) { if (screenOn) app->action(); wake(); } btn = bn;
   int x = 0, y = 0; bool p = false; board_p4_touch_read(&x, &y, &p);
-  if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
+  if (screenOn && !down && app->finger(x, y, p)) {       // it belongs to ATLAS's page
+    wake();
+  } else if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
   app->lit = screenOn;
   app->tick(); if (screenOn && (app->power.empty ? ms - idleAt > 10000 : !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u)) { screenOn = false; board_p4_backlight(false); saveMessages(); saveBattery(); }           // the map stays lit while navigating
-  if (screenOn && app->dirty && ms - drawn > 60) { drawn = ms; uint16_t *fb = board_p4_get_framebuffer(); if (fb) { Gfx g(fb, 480, 800); app->draw(g); board_p4_flush_region(0, 0, 480, 800, fb); board_p4_present(); } } else delay(screenOn ? 5 : 40);
+  if (screenOn) {
+    drawScreen(*app, ms);
+  }
+  delay(screenOn ? 5 : 40);
 }

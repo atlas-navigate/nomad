@@ -20,5 +20,44 @@ int main(int c, char **v) {
       while (!pq.empty()) { auto [x, n] = pq.top(); pq.pop(); if (x > d[n]) continue; for (auto &e : adj[n]) if (x + e.second < d[e.first]) d[e.first] = x + e.second, pq.push({x + e.second, e.first}); }
       uint64_t b = NONE; if (d[rb.tail] != NONE) b = d[rb.tail] + uint32_t(s[1].frac * rb.ms); if (s[1].twin != NONE) { Road w = R.road(s[1].twin); if (d[w.tail] != NONE) b = std::min<uint64_t>(b, d[w.tail] + uint32_t((1 - s[1].frac) * w.ms)); } if (ms > b + 1) { bad++; printf("not shortest %d: %u vs %lu\n", q, ms, b); } }
   }
-  printf("%s: %u junctions, %d routes, %d wrong, %d unreachable\n  average: %.1f km, %lu junctions searched, %lu card reads to find the route + %lu to unpack %lu roads (worst %lu + %lu)\n", v[1], R.H.nodes, Q, bad, none, km / Q, set / Q, rd / Q, ur / Q, legs / Q, maxr, maxu); return bad != 0;
+  printf("%s: %u junctions, %d routes, %d wrong, %d unreachable\n  average: %.1f km, %lu junctions searched, %lu card reads to find the route + %lu to unpack %lu roads (worst %lu + %lu)\n", v[1], R.H.nodes, Q, bad, none, km / Q, set / Q, rd / Q, ur / Q, legs / Q, maxr, maxu); 
+  // Search, against a look at every place on the card; and in slices, as the phone does it.
+  R.store.open(v[1], cache);
+  for (const char *q : {"main", "st", "north", "wash", "wisconsin avenue", "zzz"}) {
+    const Point near{38900000, -77030000};
+    Router::Place a[7], b[7];
+    const int n = R.search(q, near, a, 7);
+    R.find(q, near);
+    while (R.findMore(700, 7)) {
+    }
+    bool same = R.found(b) == n;
+    for (int i = 0; same && i < n; i++) {
+      same = !strcmp(a[i].label, b[i].label) && a[i].at.lat == b[i].at.lat;
+    }
+    static const float WEIGHT[] = {.05f, .12f, .3f, .6f, 1, 1};
+    int matches = 0;
+    double best = 1e18;
+    Point bestAt{};
+    for (uint32_t i = 0; i < R.H.places.count; i++) {
+      PlaceRec p = R.store.get<PlaceRec>(R.H.places.off + 16ull * i);
+      std::string key;
+      for (uint32_t k = p.text; char ch = R.store.get<char>(R.H.placeText.off + k); k++) {
+        key += ch;
+      }
+      if (key.compare(0, strlen(q), q)) {
+        continue;
+      }
+      matches++;
+      double s = (distM(near, {p.lat, p.lon}) / 1000 + 1) * WEIGHT[std::min<int>(p.rank, 5)] * (key == q ? .4 : 1);
+      if (s < best) {
+        best = s;
+        bestAt = {p.lat, p.lon};
+      }
+    }
+    const double off = n ? distM(bestAt, a[0].at) : 0;
+    const bool fine = same && n == std::min(matches, 7) && off < 50;
+    printf("%s  search \"%s\": %d matches, the first one is %.0f m from the best\n", fine ? "ok  " : "FAIL", q, matches, off);
+    bad += !fine;
+  }
+  return bad != 0;
 }

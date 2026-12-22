@@ -3,6 +3,10 @@
 #   card-tools/build_us_card.sh download [YYMMDD]     get the four road extracts and check them
 #   card-tools/build_us_card.sh roads                 compile them into one road network (needs about 9 GB of free memory)
 #   card-tools/build_us_card.sh map [YYYYMMDD]        cut the lower 48 out of Protomaps' world map (about 20 GB to download)
+#   card-tools/build_us_card.sh pack                  join both into dist/nomad-us-map.img and check every byte
+#   card-tools/build_us_card.sh test                  the proofs on the finished image (1 to 2 hours)
+#   card-tools/build_us_card.sh dist                  checksum, contents list and license, next to the image
+#   card-tools/build_us_card.sh all                   everything above, one after another
 # Files being worked on live in work/, which git ignores.
 set -euo pipefail
 
@@ -134,7 +138,7 @@ cut_map() {
   local port="${CACHE_PORT:-8765}"
   python3 "$HERE/card-tools/range_cache.py" https://build.protomaps.com "$MAP/parts" "$port" &
   CACHE_PID=$!
-  trap 'kill $CACHE_PID 2>/dev/null' EXIT
+  trap 'kill $CACHE_PID 2>/dev/null || true' EXIT
   sleep 1
   kill -0 $CACHE_PID 2>/dev/null || die "the download helper did not start. Is port $port in use? Set CACHE_PORT to another number"
   SOURCE="http://127.0.0.1:$port/$day.pmtiles"
@@ -155,9 +159,108 @@ cut_map() {
   rm -rf "$MAP/parts"                   # only now: the finished map has been checked
 }
 
+IMAGE="$HERE/dist/nomad-us-map.img"
+
+pack() {
+  [[ -f "$US/roads.nmr" ]] || die "run the roads step first"
+  [[ -f "$US/map.pmtiles" && -f "$US/map.date" ]] || die "run the map step first"
+  mkdir -p "$HERE/dist"
+  local key
+  key="$(cat "$US/roads.key" "$US/map.date" "$HERE/card-tools/nomad_card.py" | sha256sum)"
+  if [[ -f "$IMAGE" && "$(cat "$US/image.key" 2>/dev/null)" == "$key" ]]; then
+    echo "nomad-us-map.img: already made"
+    return 0
+  fi
+  gently python3 "$HERE/card-tools/nomad_card.py" --roads "$US/roads.nmr" --map "$US/map.pmtiles" --out "$IMAGE.part" || die "the image could not be made"
+  mv "$IMAGE.part" "$IMAGE"
+  echo "$key" > "$US/image.key"
+}
+
+# proof <name> <program and arguments>: skipped when it has already passed for this image and this program.
+proof() {
+  local name="$1" key
+  shift
+  key="$(cat "$US/image.key" "$1" | sha256sum) ${*:2}"
+  if [[ "$(cat "$US/proof-$name.key" 2>/dev/null)" == "$key" ]]; then
+    echo "$name: already passed"
+    return 0
+  fi
+  gently "$@" > "$US/proof-$name.txt" 2>&1 || die "$name failed. See work/us/proof-$name.txt"
+  echo "$key" > "$US/proof-$name.key"
+  echo "$name: passed"
+}
+
+prove() {
+  [[ -f "$IMAGE" ]] || die "run the pack step first"
+  local bin="$HERE/work/test"
+  mkdir -p "$bin" "$US/pictures"
+  g++ -O2 -std=c++17 -pthread -o "$bin/test_card_us" "$HERE/sim/test_card.cpp" || die "test_card does not compile"
+  g++ -O2 -std=c++17 -o "$bin/us_card_us" "$HERE/sim/us_card.cpp" -lz || die "us_card does not compile"
+  proof long "$bin/test_card_us" long "$IMAGE"
+  proof states "$bin/us_card_us" states "$IMAGE"
+  proof map "$bin/us_card_us" map "$IMAGE" "$US/pictures"
+  echo "Now 2,000 routes against an exact search of the whole country. Look at the pictures in work/us/pictures meanwhile"
+  proof routes "$bin/test_card_us" routes "$IMAGE" 200 10 "${THREADS:-2}"
+}
+
+contents() {
+  local name
+  for name in long states map routes; do
+    [[ -f "$US/proof-$name.key" ]] || die "run the test step first: $name has not passed"
+  done
+  cp "$HERE/card-tools/LICENSE_MAP_DATA.txt" "$HERE/dist/LICENSE_MAP_DATA.txt"
+  (cd "$HERE/dist" && sha256sum nomad-us-map.img > SHA256SUMS)
+  python3 - "$IMAGE" "$US" "$(cat "$OSM/date")" "$(cat "$US/map.date")" > "$HERE/dist/MAP_CONTENTS.md" <<'EOF' || die "the contents list could not be written"
+import os, struct, sys
+image, us, roads_day, map_day = sys.argv[1:]
+size = os.path.getsize(image)
+with open(image, 'rb') as f:
+    f.seek(1 << 20)
+    d = f.read(4096)
+    files = [struct.unpack_from('<16sQQ', d, 16 + 32 * i) for i in range(struct.unpack_from('<I', d, 12)[0])]
+    f.seek((1 << 20) + files[0][1])
+    h = f.read(4096)
+nodes, roads = struct.unpack_from('<II', h, 8)
+places = struct.unpack_from('<Q', h, 32 + 16 * 7 + 8)[0]
+day = lambda s: f'20{s[-6:-4]}-{s[-4:-2]}-{s[-2:]}'
+last = lambda name: open(f'{us}/proof-{name}.txt').read().strip().splitlines()[-2:]
+print(f"""# NOMAD US map card
+
+Lower 48 states and Washington, D.C. Not included: Alaska, Hawaii and the territories.
+Roads and search stop at the US border. The drawn map shows a strip of Canada and Mexico as well.
+
+| | |
+|---|---|
+| Image | `nomad-us-map.img`, {size:,} bytes ({size / 1e9:.1f} GB) |
+| Smallest card | {'32 GB, if it really holds ' + format(size, ',') + ' bytes' if size < 31e9 else '64 GB'}. Recommended: 64 GB, marked A1 or A2 |
+| Junctions | {nodes:,} |
+| Road pieces, each direction | {roads:,} |
+| Places and streets in the search | {places:,} |
+
+| Part | Size | Source | Data from |
+|---|---|---|---|
+| Roads and search | {files[0][2] / 1e9:.2f} GB | OpenStreetMap, from Geofabrik: US Northeast, Midwest, South, West | {day(roads_day)} |
+| Drawn map, world to zoom 6 and lower 48 to zoom 15 | {files[1][2] / 1e9:.2f} GB | Protomaps daily basemap, from OpenStreetMap | {day(map_day)} |
+
+## Tested on a PC, through NOMAD's own card code
+
+{chr(10).join('- ' + l.strip() for l in last('routes'))}
+{chr(10).join('- ' + l[6:].strip() for l in open(f'{us}/proof-long.txt') if l.startswith('ok'))}
+- A city, the nearest Main Street and a route in each of the 48 states and D.C.
+- {open(f'{us}/proof-map.txt').read().split('      ')[-1].splitlines()[0]}; none missing
+
+`SHA256SUMS` has the checksum. `docs/MAP_CARD.md` says how to write the card.""")
+EOF
+  echo "dist/ is ready"
+}
+
 case "${1:-}" in
   download) download "${2:-}" ;;
   roads) roads ;;
   map) cut_map "${2:-}" ;;
-  *) sed -n '2,6p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  pack) pack ;;
+  test) prove ;;
+  dist) contents ;;
+  all) download "${2:-}" && roads && (cut_map "${3:-}") && pack && prove && contents ;;
+  *) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac; exit  # on the same line, so that changing this file during a long run does no harm
