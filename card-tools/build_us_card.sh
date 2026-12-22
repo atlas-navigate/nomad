@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Builds NOMAD's US map card image from fresh data. Run it again after an interruption: finished steps are skipped.
 #   card-tools/build_us_card.sh download [YYMMDD]     get the four road extracts and check them
-# Files being worked on live in work/osm, which git ignores.
+#   card-tools/build_us_card.sh roads                 compile them into one road network (needs about 9 GB of free memory)
+#   card-tools/build_us_card.sh map [YYYYMMDD]        cut the lower 48 out of Protomaps' world map (about 20 GB to download)
+# Files being worked on live in work/, which git ignores.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OSM="$HERE/work/osm"
+US="$HERE/work/us"
 BASE="https://download.geofabrik.de/north-america"
 REGIONS=(northeast midwest west south)
 
@@ -50,7 +53,103 @@ download() {
   [[ $failed == 0 ]] || die "a download failed. Run this again to continue it"
 }
 
+# Runs a heavy job at low priority with a memory limit, so the computer stays usable.
+gently() {
+  systemd-run --user --scope -q -p MemoryHigh=7500M -p MemoryMax=8500M -p MemorySwapMax=4G nice -n 15 ionice -c3 "$@"
+}
+
+roads() {
+  local files=() region
+  DATE="$(cat "$OSM/date" 2>/dev/null)" || die "run the download step first"
+  for region in "${REGIONS[@]}"; do
+    [[ -f "$OSM/us-$region-$DATE.osm.pbf.ok" ]] || die "us-$region is not downloaded and checked yet"
+    files+=("$OSM/us-$region-$DATE.osm.pbf")
+  done
+  mkdir -p "$US" "$HERE/work/test"
+  local tool="$HERE/work/test/nomadc-us"
+  g++ -O2 -std=c++17 -o "$tool" "$HERE/card-tools/nomadc.cpp" -lz || die "nomadc does not compile"
+  local key
+  key="$(cat "$HERE"/card-tools/{nomadc.cpp,big.h,pbf.h} "$HERE/firmware/core/roads_format.h" "${files[@]/%/.md5}" | sha256sum)"
+  if [[ -f "$US/roads.nmr" && "$(cat "$US/roads.key" 2>/dev/null)" == "$key" ]]; then
+    echo "roads.nmr: already made"
+    return 0
+  fi
+  chattr +C "$US" 2>/dev/null || true  # on btrfs, stops the temporary files from being copied on every change
+  local free
+  free="$(df --output=avail -BG "$US" | tail -n 1 | tr -dc 0-9)"
+  (( free >= 60 )) || die "only $free GB free on this disk, and the roads step needs 60"
+  gently "$tool" "$US/roads.new" "Lower 48 and DC" "${files[@]}" 2>&1 | tee "$US/roads.log" \
+    || die "the road network was not finished. If the last line says Killed, memory ran out"
+  mv "$US/roads.new" "$US/roads.nmr"
+  echo "$key" > "$US/roads.key"
+}
+
+# Zooms 0 to 6 of the whole world, and 7 to 15 of the lower 48. Protomaps keeps a daily build for about a week.
+# The cutting tool cannot continue a broken download, so the big part comes in pieces and only a broken piece is repeated.
+map_piece() {
+  local name="$1" from="$2" to="$3"
+  shift 3
+  if [[ -f "$MAP/$name.pmtiles" ]]; then
+    echo "$name: already downloaded"
+    return 0
+  fi
+  local try
+  for try in 1 2 3 4 5; do
+    rm -f "$MAP/$name.part"
+    if "$PMTILES" extract -q "$SOURCE" "$MAP/$name.part" --minzoom="$from" --maxzoom="$to" "$@" \
+        && "$PMTILES" verify "$MAP/$name.part" > /dev/null 2>&1; then
+      mv "$MAP/$name.part" "$MAP/$name.pmtiles"
+      echo "$name: downloaded"
+      return 0
+    fi
+    echo "$name: try $try failed" >&2
+    sleep 30
+  done
+  return 1
+}
+
+cut_map() {
+  PMTILES="${PMTILES:-$HERE/work/pmtiles/pmtiles}"
+  MAP="$US/map"
+  [[ -x "$PMTILES" ]] || die "put the pmtiles tool from github.com/protomaps/go-pmtiles in work/pmtiles/"
+  mkdir -p "$MAP"
+  if [[ -n "${1:-}" ]]; then
+    echo "$1" > "$MAP/date"
+  fi
+  if [[ ! -f "$MAP/date" ]]; then
+    date -u -d yesterday +%Y%m%d > "$MAP/date"
+  fi
+  local day
+  day="$(cat "$MAP/date")"
+  [[ "$day" =~ ^[0-9]{8}$ ]] || die "bad date: $day"
+  if [[ "$(cat "$US/map.date" 2>/dev/null)" == "$day" && -f "$US/map.pmtiles" ]]; then
+    echo "map.pmtiles: already made"
+    return 0
+  fi
+  # Pieces from another day must never be joined with these.
+  if [[ -f "$MAP/pieces.date" && "$(cat "$MAP/pieces.date")" != "$day" ]]; then
+    die "work/us/map holds pieces from $(cat "$MAP/pieces.date"). Move them away first"
+  fi
+  echo "$day" > "$MAP/pieces.date"
+  SOURCE="https://build.protomaps.com/$day.pmtiles"
+  local lower48="--region=$HERE/card-tools/lower48.geojson"
+  local failed=0
+  map_piece world 0 6 & local a=$!
+  map_piece us-15 15 15 "$lower48" & local b=$!
+  map_piece us-07-13 7 13 "$lower48" || failed=1
+  map_piece us-14 14 14 "$lower48" || failed=1
+  wait $a || failed=1
+  wait $b || failed=1
+  [[ $failed == 0 ]] || die "part of the map did not download. Run this again to continue. A build older than a week is gone"
+  "$PMTILES" merge -q "$MAP"/{world,us-07-13,us-14,us-15}.pmtiles "$US/map.part" || die "the pieces could not be joined"
+  "$PMTILES" verify "$US/map.part" || die "the joined map is damaged"
+  mv "$US/map.part" "$US/map.pmtiles"
+  echo "$day" > "$US/map.date"
+}
+
 case "${1:-}" in
   download) download "${2:-}" ;;
-  *) sed -n '2,4p' "${BASH_SOURCE[0]}"; exit 2 ;;
-esac
+  roads) roads ;;
+  map) cut_map "${2:-}" ;;
+  *) sed -n '2,6p' "${BASH_SOURCE[0]}"; exit 2 ;;
+esac; exit  # on the same line, so that changing this file during a long run does no harm

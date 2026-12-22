@@ -17,7 +17,7 @@ inline std::string jsonGet(const std::string &j, const std::string &key) {      
 inline std::string jsonStr(const std::string &s) { std::string o = "\""; for (unsigned char c : s) { if (c == '"' || c == '\\') o += '\\', o += c; else if (c < 32) { char b[8]; snprintf(b, 8, "\\u%04x", c); o += b; } else o += c; } return o + "\""; }
 
 struct Net { std::string ssid, psk; };
-struct Http { int status = 0; std::string body; };
+struct Http { int status = 0; std::string body; uint32_t date = 0; };       // date: the server's clock, utc seconds
 struct AtlasHal {
   std::function<uint32_t()> ms;                                                                        // monotonic
   std::function<std::vector<std::string>()> scan;                                                      // visible 2.4 GHz SSIDs
@@ -28,6 +28,7 @@ struct AtlasHal {
   std::function<void(uint32_t toNode, const std::string &)> mesh; std::function<void(uint8_t *, size_t)> random;
   std::function<bool(const std::string &key, const std::string &nonce, const std::string &aad, const std::string &in, std::string &out, bool seal)> aead;   // ChaCha20-Poly1305
   std::function<void(const std::string &)> save; std::function<void(const std::string &)> log;
+  std::function<bool()> held;                                                                          // the person picked this network: look for ATLAS on it, but stay
 };
 
 class AtlasLink {
@@ -81,11 +82,12 @@ class AtlasLink {
   // Address candidates on the current network, best first. Every one is checked against the pinned key and device id.
   std::string find() { std::vector<std::string> c; if (hint_.size()) c.push_back(hint_); if (lastIp.size()) c.push_back(lastIp); if (host.size()) { std::string a = h.resolve(host); if (a.size()) c.push_back(a); } c.push_back("10.42.0.1"); for (auto &ip : c) if (isAtlas(ip)) return ip; for (int i = 0; i < 4; i++) { std::string b = h.beacon(1500); if (b.empty() || jsonGet(b, "app") != "atlas-control" || (id.size() && jsonGet(b, "id") != id)) continue; size_t p = b.find("https://"); while (p != std::string::npos) { size_t e = p + 8; while (e < b.size() && (isdigit((unsigned char)b[e]) || b[e] == '.')) e++; std::string ip = b.substr(p + 8, e - p - 8); if (std::count(ip.begin(), ip.end(), '.') == 3 && isAtlas(ip)) return ip; p = b.find("https://", e); } } return ""; }
   bool isAtlas(const std::string &ip) { Http r = h.https(ip, "GET", "/api/device/info", "", "", pin, 3500); return r.status == 200 && jsonGet(r.body, "app") == "atlas-control" && (id.empty() || jsonGet(r.body, "device_id") == id); }
-  bool arrive() { std::string ip = find(); if (ip.empty()) return false; lastIp = ip; if (!enroll(ip)) return false; state = ONLINE; want_ = Net{}; hint_ = ""; remember({h.ssid(), pskOf(h.ssid())}); persist(); say("online with " + name + " at " + ip + " on " + h.ssid()); return true; }
+  bool arrive() { std::string ip = find(); if (ip.empty()) return false; lastIp = ip; if (!enroll(ip)) return false; state = ONLINE; want_ = Net{}; hint_ = ""; if (!held()) remember({h.ssid(), pskOf(h.ssid())}); persist(); say("online with " + name + " at " + ip + " on " + h.ssid()); return true; }
+  bool held() { return h.held && h.held(); }
   std::string pskOf(const std::string &s) { for (auto &n : nets) if (n.ssid == s) return n.psk; return ""; }
   void askMesh() { if (!atlasNode || key.size() != 32 || !h.mesh) return; if (asked_ && h.ms() - askedAt_ < std::min<uint32_t>(600000, 15000u << std::min(round_, 5))) return; asked_ = true; askedAt_ = h.ms(); uint8_t r[20]; h.random(r, 20); challenge_.assign((char *)r, 8); std::string nonce((char *)r + 8, 12), head = std::string("NM1\1", 4) + meshId, ct; if (h.aead(key, nonce, head, challenge_, ct, true)) h.mesh(atlasNode, head + nonce + ct), say("asking over the mesh"); }
   uint32_t search() {
-    if (h.linked() && (want_.ssid.empty() || h.ssid() == want_.ssid) && arrive()) return 0;
+    if (h.linked() && (held() || want_.ssid.empty() || h.ssid() == want_.ssid) && arrive()) return 0;
     std::vector<std::string> seen = h.scan(); std::vector<Net> order; auto see = [&](const std::string &s) { return std::find(seen.begin(), seen.end(), s) != seen.end(); }; auto add = [&](const Net &n) { if (n.ssid.size() && see(n.ssid) && std::none_of(order.begin(), order.end(), [&](const Net &x) { return x.ssid == n.ssid; })) order.push_back(n); };
     add(want_); if (host.size()) for (auto &n : nets) if (n.ssid == host) add(n); for (auto &n : nets) add(n);
     for (auto &n : order) { if (h.join(n, 15000) && arrive()) return 0; }

@@ -35,6 +35,7 @@ export B
   echo "nomadc ../card-tools/nomadc.cpp -lz"
   echo "mesh_echo mesh_echo.cpp"
   echo "link_host link_host.cpp -lcrypto"
+  echo "radio_host radio_host.cpp"
   echo "sim sim.cpp -lz"
   for t in test_*.cpp; do
     libs=""
@@ -83,6 +84,8 @@ throttle
 run test_guide_side "$B/test_guide" "$B/r.nmr" ${GUIDE_TRIP:-38.9101 -77.0444 38.8899 -76.9905} 1 13 &
 throttle
 run test_mesh "$PYTHON" test_mesh.py "$B/mesh_echo" &
+throttle
+run test_radio "$PYTHON" test_radio.py "$B/radio_host" &
 throttle
 run sim "$B/sim" "$B/nomad.img" "$B/shots" &
 if [[ -n "$ATLAS" ]]; then
