@@ -1,11 +1,9 @@
 # NOMAD support in Atlas Control
 
-Everything Atlas needs for NOMAD is in the `main` branch of [Atlas Control](https://github.com/atlas-navigate/atlas-control) since 22 December 2026. **It is not in a release yet** (the newest is 0.1.3), and has not been installed on a Jetson.
+Everything Atlas needs for NOMAD is in [release 0.1.4](https://github.com/atlas-navigate/atlas-control/releases/tag/v0.1.4), published on 22 December 2026. **It has not run on a real Atlas yet.**
 
-An Atlas gets it in two steps:
-
-1. **A signed release** newer than 0.1.3, made as in Atlas's `docs/RELEASES.md`. The owner installs it under Settings, Software Update.
-2. **The browser**, once, with Internet: `sudo ./install.sh --from-github --only 35`, run from an up-to-date copy of the Atlas repository on that Atlas. An update does not bring it. Without it NOMAD still connects, but can't show Atlas's screen. A new install does this by itself.
+1. **Update:** on the Atlas, open Settings, Software Update, tap Check, then Install. An Atlas older than 0.1.2 may refuse it, because the release key came with 0.1.2.
+2. **Add the browser**, once, with Internet: `sudo ./install.sh --from-github v0.1.4 --only 35`, run on that Atlas from an up-to-date copy of the Atlas repository. The update does not bring it. Without it NOMAD still connects, but can't show Atlas's screen. A new install does this by itself.
 
 `atlas-nomad-link.patch` is the same work as a patch, for an Atlas at commit `ce94387`:
 

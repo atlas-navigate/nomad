@@ -30,7 +30,8 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 - [ ] Install through ATLAS's own installer, then check that it works with the internet unplugged.
 - [x] Compare city-to-city routes with another router. Done on the PC with Valhalla: [ROUTE_CHECK.md](ROUTE_CHECK.md).
 - [x] Put the changes into Atlas Control's `main` branch.
-- [ ] When the test copy passes: make a signed Atlas release and install it, then add the browser. See [atlas/README.md](../atlas/README.md).
+- [x] Publish a signed Atlas release with NOMAD support: 0.1.4.
+- [ ] Look for work on the Jetson that was never pushed to GitHub, then install 0.1.4 and add the browser. See [atlas/README.md](../atlas/README.md).
 - [ ] If the targets are missed: show the numbers and ask. The fallback is NOMAD's own screens for Home, Ray, Messages and Alerts.
 
 ## To decide
