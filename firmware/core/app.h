@@ -2,12 +2,13 @@
 #pragma once
 #include <ctime>
 #include "atlas_link.h"
+#include "clock.h"
 #include "compass.h"
 #include "guide.h"
 #include "mesh_client.h"
 #include "tilemap.h"
 namespace nomad {
-struct Status { int battery = 100; bool charging = false; bool sdOk = true, mapOk = true, roadsOk = true; AtlasLink::State atlas = AtlasLink::UNPAIRED; std::string atlasName, atlasHost, atlasWifi, pairCode; int utcOffsetMin = 0; bool radioOk = true; };
+struct Status { int battery = 100; bool charging = false; bool sdOk = true, mapOk = true, roadsOk = true; AtlasLink::State atlas = AtlasLink::UNPAIRED; std::string atlasName, atlasHost, atlasWifi, pairCode; bool hour24 = false; bool radioOk = true; };
 class App {
  public:
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
@@ -24,20 +25,20 @@ class App {
     if (ms - turnedMs_ > 200) turned(); return done;
   }
   void turned() { float d = face.update(ms, fix, compass); if ((d < 0) != (shown_ < 0) || (d >= 0 && fabs(turnAngle(shown_, d)) > 4)) { shown_ = d; turnedMs_ = ms; if (screen == MAP) dirty = true; } }
-  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastUntil_ && now > toastUntil_) toastUntil_ = 0, dirty = true; }
+  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; }
   void go(Point to, const char *name) { if (!fix.valid) { toast("Waiting for GPS"); return; } snprintf(pend_, 96, "%s", name); if (!nav.start(pt(fix), fix.course, to, pend_)) { toast("No road route to there"); return; } spoken_ = -1; follow = true; view.zoom = 16; screen = MAP; dirty = true; }
-  void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastUntil_ = now + 4; dirty = true; }
+  void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastOn_ = true; toastAt_ = ms; dirty = true; }
   void action() { if (screen == MAP) follow = true, dirty = true; else screen = MAP, dirty = true; }                         // the lower side button
   void drag(int dx, int dy) { if (screen == MAP) { View v = scene(); double la, lo; TileMap::unproject(v, v.r.x + v.r.w * v.ax - dx, v.r.y + v.r.h * v.ay - dy, la, lo); view = v; view.lat = la; view.lon = lo; follow = false; dirty = true; } else scroll_ = std::max(0, scroll_ - dy), dirty = true; }
   void pinch(float dz) { view.zoom = std::clamp(view.zoom + dz, 4.0, 19.0); dirty = true; }                                 // ATLAS's range: 4 to 19
   void tap(int x, int y) { for (size_t i = hits_.size(); i-- > 0;) if (hits_[i].r.has(x, y)) { auto f = hits_[i].f; f(); dirty = true; return; } }
   void longPress(int x, int y) { if (screen != MAP || nav.active) return; double la, lo; TileMap::unproject(scene(), x, y, la, lo); go({int32_t(la * 1e6), int32_t(lo * 1e6)}, "Dropped pin"); }
   // ---- drawing. Returns false while map tiles are still loading.
-  bool draw(Gfx &g) { hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; } statusBar(g); if (screen != CHAT && screen != SEARCH) tabs(g); if (toastUntil_) { int w = Gfx::width(F16, toast_) + 44; int y = bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, 0x10171F); } if (!done) dirty = true; return done; }
+  bool draw(Gfx &g) { hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; } statusBar(g); if (screen != CHAT && screen != SEARCH) tabs(g); if (toastOn_) { int w = Gfx::width(F16, toast_) + 44; int y = bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, 0x10171F); } if (!done) dirty = true; return done; }
   uint32_t chatWith = BROADCAST; std::string draft, query;
 
  private:
-  struct Hit { Rect r; std::function<void()> f; }; std::vector<Hit> hits_; char toast_[80] = "", pend_[96] = ""; uint32_t toastUntil_ = 0; int scroll_ = 0, spoken_ = -1, spokenAt_ = 0, bar_ = 726; Router::Place found_[8]; int nFound_ = 0; std::string foundFor_ = "\x01"; bool shift_ = true, nums_ = false; bool steps_ = false;
+  struct Hit { Rect r; std::function<void()> f; }; std::vector<Hit> hits_; char toast_[80] = "", pend_[96] = ""; bool toastOn_ = false; uint32_t toastAt_ = 0; int scroll_ = 0, spoken_ = -1, spokenAt_ = 0, bar_ = 726; Router::Place found_[8]; int nFound_ = 0; std::string foundFor_ = "\x01"; bool shift_ = true; int keys_ = 0; bool steps_ = false;
   static constexpr Color BG = 0x10171F, CARD = 0x1B2530, LINE = 0x2A3744, TXT = 0xF2F5F8, DIM = 0x9AA9B8, ORANGE = 0xFF7A1A, BLUE = 0x35B6F2, GREEN = 0x3ED598, RED = 0xFF5A52;
   uint32_t turnedMs_ = 0; float shown_ = -1;
   // Is the dot drawn on the road line, or exactly where the GPS says? On foot with a precise fix: always the real spot. Driving: on the road unless clearly off it.
@@ -46,7 +47,7 @@ class App {
   static Point pt(const Fix &f) { return {int32_t(lround(f.lat * 1e6)), int32_t(lround(f.lon * 1e6))}; }
   void hit(Rect r, std::function<void()> f) { hits_.push_back({r, std::move(f)}); }
   void prompt() { double m = nav.toNextM(); int s = nav.nextStep; if (s >= (int)nav.steps.size()) return; double v = std::max(6.0, fix.kmh / 3.6); int stage = m < v * 6 + 15 ? 2 : m < v * 25 + 60 ? 1 : 0; if (s != spoken_) spoken_ = s, spokenAt_ = 0; if (stage > spokenAt_) { spokenAt_ = stage; char t[160], d[20], o[200]; stepText(nav.steps[s], t, 160); if (stage == 1) distText(m, d, 20), snprintf(o, 200, "In %s, %s", d, t); else snprintf(o, 200, "%s", t); if (onTurn) onTurn(o); } }
-  void clock(uint32_t t, char *o, size_t n) { time_t x = t + st.utcOffsetMin * 60; struct tm m; gmtime_r(&x, &m); int h = m.tm_hour % 12; snprintf(o, n, "%d:%02d %s", h ? h : 12, m.tm_min, m.tm_hour < 12 ? "AM" : "PM"); }
+  void clock(uint32_t t, char *o, size_t n) { clockText(t, st.hour24, o, n); }
   View scene() { View v = view; v.r = {0, 0, 480, 800}; if (follow && (fix.valid || nav.active)) { if (nav.active && nav.line.size()) { Point h = onRoad() || !fix.valid ? nav.here() : pt(fix); v.lat = h.lat * 1e-6; v.lon = h.lon * 1e-6; v.rot = -nav.headingHere() * M_PI / 180; v.ay = .66f; } else { v.lat = fix.lat; v.lon = fix.lon; v.rot = 0; v.ay = .5f; } } else if (!follow) { v.ax = view.ax; v.ay = view.ay; } return v; }
   static void arrow(Gfx &g, Turn t, float x, float y, float s, Color c, int exitNo = 0) {                // 1-unit glyph scaled to s
     auto P = [&](float a, float b) { return V2{x + a * s, y + b * s}; }; float w = s * .13f; auto head = [&](V2 tip, float ang) { for (float d : {2.5f, -2.5f}) g.line(tip, {tip.x + cosf(ang + d) * s * .3f, tip.y + sinf(ang + d) * s * .3f}, w, c); };
@@ -70,13 +71,73 @@ class App {
       if (nav.nextStep + 1 < nav.steps.size() && !steps_) { const Step &n = nav.steps[nav.nextStep + 1]; if (n.atM - s.atM < 400) { g.round(12, 168, 128, 40, 14, CARD); g.text(26, 178, "Then", F16, DIM); arrow(g, n.turn, 86, 174, 28, TXT); } }
       if (steps_) { int y = 170; g.round(12, y, g.W - 24, 60 * std::min<int>(6, nav.steps.size() - nav.nextStep - 1) + 12, 18, CARD); for (size_t i = nav.nextStep + 1; i < nav.steps.size() && i < nav.nextStep + 7; i++, y += 60) { arrow(g, nav.steps[i].turn, 30, y + 14, 36, TXT, 0); stepText(nav.steps[i], t, 160); g.textFit(84, y + 11, g.W - 200, t, F16, TXT); distText(nav.steps[i].atM - nav.doneM, d, 20); g.text(g.W - 32 - Gfx::width(F16, d), y + 11, d, F16, DIM); } }
       int y = bar_ - 88; g.rect(0, y, g.W, 88, BG); char a[24], b[40]; uint32_t rem = nav.remainingMs() / 60000; clock(now + nav.remainingMs() / 1000, a, 24); g.text(20, y + 12, a, F28, TXT); distText(nav.totalM - nav.doneM, d, 20); if (rem < 60) snprintf(b, 40, "%u min  /  %s", (unsigned)rem, nav.complete ? d : "..."); else snprintf(b, 40, "%u h %02u min  /  %s", (unsigned)(rem / 60), (unsigned)(rem % 60), nav.complete ? d : "..."); g.text(20, y + 54, b, F16, DIM); g.round(g.W - 112, y + 20, 92, 48, 24, 0x3A1C1E); g.textC(g.W - 66, y + 32, "End", F16, RED); hit({g.W - 116, y, 116, 88}, [this] { nav.stop(); steps_ = false; view.zoom = 14; follow = true; });
-    } else { g.round(12, 44, g.W - 24, 56, 28, BG, 30); icon(g, 4, 42, 72, DIM); g.text(66, 60, "Where to?", F20, DIM); hit({12, 44, g.W - 24, 56}, [this] { screen = SEARCH; query.clear(); shift_ = true; nums_ = false; }); if (!fix.valid) { const char *m = "Searching for GPS. Go outside."; g.round(12, 108, Gfx::width(F16, m) + 32, 40, 20, 0x4A2A10); g.text(28, 118, m, F16, 0xFFC08A); } }
+    } else { g.round(12, 44, g.W - 24, 56, 28, BG, 30); icon(g, 4, 42, 72, DIM); g.text(66, 60, "Where to?", F20, DIM); hit({12, 44, g.W - 24, 56}, [this] { screen = SEARCH; query.clear(); shift_ = true; keys_ = 0; }); if (!fix.valid) { const char *m = "Searching for GPS. Go outside."; g.round(12, 108, Gfx::width(F16, m) + 32, 40, 20, 0x4A2A10); g.text(28, 118, m, F16, 0xFFC08A); } }
     if (!st.mapOk) g.textC(g.W / 2, 330, "No map on the card", F20, ORANGE); return done;
   }
   void header(Gfx &g, const char *t, bool back = false) { g.rect(0, 0, g.W, g.H, BG); if (back) { icon(g, 9, 28, 66, TXT); hit({0, 36, 64, 60}, [this] { screen = screen == CHAT ? MSGS : MAP; }); } g.textFit(back ? 56 : 20, 48, g.W - 90, t, F28, TXT); }
+  // Three pages of keys: letters, numbers, symbols. Together they hold every printable ASCII character, because Wi-Fi passwords use them all.
   void keyboard(Gfx &g, int y, std::string &s, const char *ok, std::function<void()> done) {
-    static const char *A[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"}, *N[] = {"1234567890", "-/:;()$&@", ".,?!'#+"}; const char **K = nums_ ? N : A; g.rect(0, y, g.W, g.H - y, 0x0B1016); for (int r = 0; r < 3; r++) { int n = strlen(K[r]), x0 = (g.W - n * 47) / 2; for (int i = 0; i < n; i++) { int x = x0 + i * 47, yy = y + 8 + r * 58; char c = K[r][i]; if (!nums_ && shift_) c = toupper(c); g.round(x + 2, yy, 43, 51, 8, 0x2A3744); char b[2] = {c, 0}; g.textC(x + 23, yy + 11, b, F20, TXT); std::string *t = &s; hit({x, yy - 3, 47, 58}, [this, c, t] { if (t->size() < 200) *t += c; shift_ = false; }); } }
-    std::string *t = &s; int yy = y + 124; g.round(6, yy, 62, 51, 8, shift_ && !nums_ ? DIM : LINE); g.textC(37, yy + 13, "Aa", F16, TXT); hit({0, yy, 70, 56}, [this] { shift_ = !shift_; }); g.round(g.W - 68, yy, 62, 51, 8, LINE); icon(g, 9, g.W - 37, yy + 25, TXT); hit({g.W - 70, yy, 70, 56}, [t] { if (!t->empty()) t->pop_back(); }); yy += 58; g.round(6, yy, 84, 51, 8, LINE); g.textC(48, yy + 13, nums_ ? "abc" : "123", F16, TXT); hit({0, yy, 94, 58}, [this] { nums_ = !nums_; }); g.round(98, yy, 260, 51, 8, 0x2A3744); g.textC(228, yy + 13, "space", F16, DIM); hit({94, yy, 268, 58}, [t] { *t += ' '; }); g.round(366, yy, 108, 51, 8, ORANGE); g.textC(420, yy + 13, ok, F16, 0x10171F); hit({362, yy, 118, 58}, std::move(done)); }
+    static const char *ROWS[3][3] = {
+        {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
+        {"1234567890", "-/:;()$&@", ".,?!'#+"},
+        {"[]{}<>\\|_=", "%*^~\"`", ".,?!'-@"},
+    };
+    std::string *t = &s;
+    g.rect(0, y, g.W, g.H - y, 0x0B1016);
+    for (int r = 0; r < 3; r++) {
+      const char *row = ROWS[keys_][r];
+      int n = strlen(row);
+      int x0 = (g.W - n * 48) / 2;
+      int yy = y + 8 + r * 58;
+      for (int i = 0; i < n; i++) {
+        int x = x0 + i * 48;
+        char c = row[i];
+        if (keys_ == 0 && shift_) {
+          c = toupper(c);
+        }
+        char b[2] = {c, 0};
+        g.round(x + 2, yy, 44, 51, 8, 0x2A3744);
+        g.textC(x + 24, yy + 11, b, F20, TXT);
+        hit({x, yy - 3, 48, 58}, [this, c, t] {
+          if (t->size() < 200) {
+            *t += c;
+          }
+          shift_ = false;
+        });
+      }
+    }
+    int yy = y + 124;                                    // beside the third row: shift or the other symbols, and backspace
+    g.round(6, yy, 62, 51, 8, shift_ && keys_ == 0 ? DIM : LINE);
+    g.textC(37, yy + 13, keys_ == 0 ? "Aa" : keys_ == 1 ? "#+=" : "123", F16, TXT);
+    hit({0, yy - 3, 70, 58}, [this] {
+      if (keys_ == 0) {
+        shift_ = !shift_;
+      } else {
+        keys_ = 3 - keys_;
+      }
+    });
+    g.round(g.W - 68, yy, 62, 51, 8, LINE);
+    icon(g, 9, g.W - 37, yy + 25, TXT);
+    hit({g.W - 70, yy - 3, 70, 58}, [t] {
+      if (!t->empty()) {
+        t->pop_back();
+      }
+    });
+    yy += 58;                                            // bottom row
+    g.round(6, yy, 84, 51, 8, LINE);
+    g.textC(48, yy + 13, keys_ ? "abc" : "123", F16, TXT);
+    hit({0, yy, 94, 58}, [this] { keys_ = keys_ ? 0 : 1; });
+    g.round(98, yy, 260, 51, 8, 0x2A3744);
+    g.textC(228, yy + 13, "space", F16, DIM);
+    hit({94, yy, 268, 58}, [t] {
+      if (t->size() < 200) {
+        *t += ' ';
+      }
+    });
+    g.round(366, yy, 108, 51, 8, ORANGE);
+    g.textC(420, yy + 13, ok, F16, 0x10171F);
+    hit({362, yy, 118, 58}, std::move(done));
+  }
   void drawSearch(Gfx &g) {
     g.rect(0, 0, g.W, g.H, BG); icon(g, 9, 28, 72, TXT); hit({0, 40, 60, 64}, [this] { screen = MAP; }); g.round(60, 46, g.W - 72, 54, 27, CARD); int e = g.textFit(82, 60, g.W - 130, query.empty() ? "City, street or place" : query.c_str(), F20, query.empty() ? DIM : TXT); if (query.size()) g.rect(e + 2, 60, 2, 26, ORANGE);
     int kb = g.H - 240; Point me = fix.valid ? pt(fix) : Point{int32_t(view.lat * 1e6), int32_t(view.lon * 1e6)}; double la, lo; if (query != foundFor_) { foundFor_ = query; nFound_ = query.size() > 1 ? R.search(query.c_str(), me, found_, 7) : 0; } int y = 112; auto row = [&](const char *t, const char *s, const char *r, Color dot, std::function<void()> f) { if (y + 60 > kb) return; g.circle(32, y + 28, 7, dot); g.textFit(58, y + 6, g.W - 170, t, F16, TXT); g.text(58, y + 31, s, F13, DIM); g.text(g.W - 20 - Gfx::width(F16, r), y + 16, r, F16, DIM); g.rect(58, y + 59, g.W - 78, 1, LINE); hit({0, y, g.W, 60}, std::move(f)); y += 60; };

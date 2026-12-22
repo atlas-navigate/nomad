@@ -13,16 +13,19 @@
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/ssl.h>
+#include <atomic>
 #include <mutex>
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/sdmmc_host.h"
 #include "driver/uart.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "miniz.h"
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "sdmmc_cmd.h"
 #include "../core/app.h"
-#include "../core/radio_line.h"
+#include "../core/radio_wire.h"
 #include "../core/chachapoly.h"
 #include "../core/ublox.h"
 #include "pins.h"
@@ -134,25 +137,106 @@ static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; board_
 static void gpsSetup() { for (auto &f : {gpsUseL5(app->useL5), gpsMessages()}) GpsPort.write(f.data(), f.size()); }
 static uint32_t gpsBauds[] = {38400, 115200, 9600}; static int gpsTry = 0; static uint32_t gpsSince = 0;
 
-// The mesh switch can cut the radio's power while NOMAD runs. Then this wire must not feed the radio, so it's let go.
-static RadioLine radioLine;
-static void meshWire(bool live) {
-  if (live) uart_set_pin(UART_NUM_2, MESH_TX, MESH_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE); else gpio_set_direction((gpio_num_t)MESH_TX, GPIO_MODE_INPUT);
-  gpio_set_pull_mode((gpio_num_t)MESH_TX, GPIO_FLOATING); gpio_set_pull_mode((gpio_num_t)MESH_RX, GPIO_PULLDOWN_ONLY);
+// The mesh switch can cut the radio's power while NOMAD runs, and there is no resistor on the wire into the radio. RadioWire decides when that wire may be driven.
+// Its task has a high priority, because loop() can be busy for a while with a route or a map tile.
+static RadioWire meshWire;
+static std::mutex meshWireLock;
+static std::atomic<int> meshPowerNews{0};               // 1: the radio came on. -1: it went off
+
+// The only function that changes the MESH_TX pin.
+static bool meshTxPin(bool drive) {
+  if (!drive) {
+    gpio_config_t c = {};
+    c.pin_bit_mask = 1ULL << MESH_TX;
+    c.mode = GPIO_MODE_INPUT;
+    c.pull_up_en = GPIO_PULLUP_DISABLE;
+    c.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    c.intr_type = GPIO_INTR_DISABLE;
+    gpio_config(&c);
+    return true;
+  }
+  if (uart_wait_tx_done(UART_NUM_2, 0) != ESP_OK) {
+    return false;                                       // old bytes are still running out of the UART, into nothing
+  }
+  uart_set_pin(UART_NUM_2, MESH_TX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+  gpio_set_drive_capability((gpio_num_t)MESH_TX, GPIO_DRIVE_CAP_0);      // after uart_set_pin, which resets it
+  gpio_set_pull_mode((gpio_num_t)MESH_TX, GPIO_FLOATING);
+  return true;
 }
-static void meshPower(bool got) {
-  static bool first = true; int c = radioLine.update(got || gpio_get_level((gpio_num_t)MESH_RX), millis()); if (!c) return;
-  meshWire(c > 0); if (c > 0) meshc.connect(); else meshc.synced = false;
-  if (c < 0 || !first) app->toast(c > 0 ? "Mesh radio on" : "Mesh radio off"); first = false; wake();
+
+// A radio with power holds its line high, and every byte it sends ends with a high bit. So a look that is longer than one byte (87 us) always sees it.
+static bool meshLineHigh() {
+  int64_t began = esp_timer_get_time();
+  do {
+    if (gpio_get_level((gpio_num_t)MESH_RX)) {
+      return true;
+    }
+  } while (esp_timer_get_time() - began < 120);
+  return false;
+}
+
+static void meshWireTask(void *) {
+  for (;;) {
+    bool high = meshLineHigh();
+    int change;
+    {
+      std::lock_guard<std::mutex> g(meshWireLock);
+      change = meshWire.poll(high, millis());
+    }
+    if (change) {
+      meshPowerNews = change;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+// Runs before every restart.
+static void meshLetGo() {
+  std::lock_guard<std::mutex> g(meshWireLock);
+  meshWire.hold();
+}
+
+static void meshBegin() {
+  MeshPort.setRxBufferSize(4096);
+  MeshPort.begin(115200, SERIAL_8N1, MESH_RX, -1);       // no TX pin
+  gpio_set_pull_mode((gpio_num_t)MESH_RX, GPIO_PULLDOWN_ONLY);            // begin() turns a pull-up on, which would make a dead radio look alive
+  meshc.write = [](const uint8_t *d, size_t n) {
+    if (meshWire.live()) {
+      MeshPort.write(d, n);
+    }
+  };
+  esp_register_shutdown_handler(meshLetGo);
+  xTaskCreate(meshWireTask, "meshwire", 3072, nullptr, 20, nullptr);
+}
+
+static void meshPowerChanged() {
+  int change = meshPowerNews.exchange(0);
+  if (!change) {
+    return;
+  }
+  static bool first = true;
+  if (change > 0) {
+    meshc.connect();
+  } else {
+    meshc.synced = false;
+  }
+  if (change < 0 || !first) {
+    app->toast(change > 0 ? "Mesh radio on" : "Mesh radio off");
+  }
+  first = false;
+  wake();
 }
 
 void setup() {
+  meshWire.setPin = meshTxPin;
+  meshTxPin(false);                                     // before anything else
   Serial.begin(115200); prefs.begin("nomad"); LittleFS.begin(true); board_p4_display_init(); board_p4_touch_init(); board_p4_set_brightness(200); pinMode(BTN_ACTION, INPUT_PULLUP); analogReadResolution(12); pinMode(AMP_EN, OUTPUT); digitalWrite(AMP_EN, LOW);  // no speaker: the board's amplifier stays off
   motionBegin();
-  bool card = sdBegin(); app = new App(router, tiles, meshc); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; app->night = prefs.getBool("night", true); app->st.utcOffsetMin = prefs.getInt("tz", -300);
+  bool card = sdBegin(); app = new App(router, tiles, meshc); app->ms = millis(); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; app->night = prefs.getBool("night", true); app->st.hour24 = prefs.getBool("hour24", false); setZone(prefs.getUChar("zone", 0));
   if (!app->st.roadsOk) app->toast(card ? "Card has no road file" : "Insert the NOMAD card"); app->onTurn = [](const char *) { wake(); }; app->onAtlasPair = [](bool) { pairAsk = 1; }; app->onAtlasForget = [] { pairAsk = 2; };
   { Compass::Cal c; if (prefs.getBytes("compass", &c, sizeof c) == sizeof c) app->compass.load(&c, sizeof c); app->useL5 = prefs.getBool("l5", true); app->onL5 = [](bool on) { prefs.putBool("l5", on); gpsSetup(); }; }
-  MeshPort.setRxBufferSize(4096); MeshPort.begin(115200, SERIAL_8N1, MESH_RX, MESH_TX); meshWire(false); meshc.write = [](const uint8_t *d, size_t n) { MeshPort.write(d, n); }; meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();                                                   // meshc connects when the radio's line comes up
+  meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();
+  meshBegin();                                          // meshc connects when the radio's line comes up
   GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
 }
 
@@ -162,7 +246,8 @@ void loop() {
   if (!nmea.sentences && ms - gpsSince > 2500) { gpsTry = (gpsTry + 1) % 3; GpsPort.updateBaudRate(gpsBauds[gpsTry]); gpsSince = ms; }          // find the module's speed
   { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - baseMs > 5000 && base) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
   { static uint32_t mot = 0; V3 a, m; if (motionOk && screenOn && ms - mot >= 50) { mot = ms; if (motionRead(a, m) && app->onMotion(a, m)) prefs.putBytes("compass", &app->compass.cal, sizeof app->compass.cal); } }
-  app->now = unixAt(base, ms - baseMs); bool got = false; while ((n = MeshPort.available()) > 0) { got = true; n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); } meshPower(got);
+  app->now = unixAt(base, ms - baseMs); while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
+  meshPowerChanged();
   { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
   { std::vector<ToMesh> o; { std::lock_guard<std::mutex> g(linkLock); o.swap(outMesh); } for (auto &m : o) meshc.sendPrivate(m.d, m.to); }
   if (!meshc.synced && ms - sync > 4000) { sync = ms; meshc.connect(); } if (meshc.synced && ms - beat > 240000) { beat = ms; meshc.heartbeat(); } app->st.radioOk = meshc.synced; if (nmea.fix.valid && ms - pos > 60000) { pos = ms; meshc.sharePosition(nmea.fix.lat, nmea.fix.lon, 0, nmea.fix.utc); }
