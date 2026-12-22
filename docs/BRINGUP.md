@@ -1,0 +1,172 @@
+# First power-on
+
+This firmware has only been tested on a PC. This list brings up the real hardware **one part at a time**. Do the steps in order, and go on only when a step shows what it should.
+
+**USB power only. The battery stays unplugged for every step.** The battery is not safe to fit yet.
+
+You need: a USB-C cable that carries data, a multimeter, and a computer with Python. A USB power meter helps.
+
+## Read this first
+
+- Unplug USB before you connect or disconnect any wire.
+- Stop and unplug if anything gets hot or smells.
+- The Heltec must never transmit without its antenna.
+- Watch the serial port in every step: `pio device monitor -b 115200` in the `firmware` folder. Use the USB-C port marked **USB TO UART**.
+- NOMAD prints a report when it starts, then one line every 10 seconds. It never prints passwords, keys, positions or messages.
+
+Keep notes: the date, the step, and the serial lines. Only output from the real board counts as "tested on the board".
+
+## 1. The bare board
+
+Nothing is connected but USB. No card, no GPS, no Heltec, no battery.
+
+1. `pip install esptool`, then `esptool chip_id`. Note the chip revision.
+2. Load the matching file. This replaces what is on the board:
+
+   | Revision | File |
+   |---|---|
+   | 3.1 or newer | `firmware/ready-to-load/nomad_waveshare_p4_43.bin` |
+   | 1.x | `firmware/ready-to-load/nomad_waveshare_p4_43_old_chip.bin` |
+
+       esptool --chip esp32p4 write_flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin
+
+3. Open the monitor and press reset. Expect something like:
+
+       NOMAD 1.0, chip revision 3.1, built for revision 3 and newer
+       memory:  400 KB fast, 28000 KB large
+       screen:  ok
+       card:    none, or not a NOMAD card
+       roads:   none
+       map:     none
+       compass: not found
+
+   The memory numbers will differ. Note them.
+
+| If | Then |
+|---|---|
+| `esptool` finds no board | Hold BOOT while you plug in USB. Try another cable |
+| It restarts again and again | Wrong file for the chip revision. If it is the right one, keep the text above each restart |
+| `large` is 0 | The large memory did not start. Stop here |
+| Text is right but the screen is dark | Keep the serial text. The backlight or the panel start-up is wrong |
+
+## 2. Screen, touch and button
+
+1. The home screen shows `--:--` and "Insert the NOMAD card".
+2. Tap each tab. It must open the one under your finger, not one beside it or mirrored.
+3. Open Messages or Search and type `qp` and `zm`: the corners of the keyboard.
+4. Press the lower side button (Action). The map page opens.
+5. Settings, Display: change the brightness. Leave it for a minute: the screen turns off. A touch turns it on again and does nothing else.
+
+If colors are swapped (orange looks blue), note it and go on.
+
+## 3. The mesh wire, before the Heltec is connected
+
+This matters most. NOMAD's wire into the Heltec has no resistor, so it must be let go while the radio is off.
+
+1. The status line must say `mesh: power off, wire GPIO28 let go`.
+2. Measure the voltage between header pin 16 (GPIO28) and ground.
+
+| Reading | Meaning |
+|---|---|
+| Near 0 V, or drifting | Right |
+| Steady 3.3 V | **Stop. Do not connect the Heltec.** NOMAD is driving the wire |
+
+3. Press reset while you measure. It must not go to 3.3 V for longer than a blink.
+
+## 4. The map card
+
+1. Write the card as in [MAP_CARD.md](MAP_CARD.md). Unplug USB, put it in, plug in.
+2. Expect:
+
+       card:    ok
+       roads:   ok, 51700101 junctions, Lower 48 and DC
+       map:     ok
+
+3. Open the map, drag it and zoom. Then type a street near you in **Where to?**.
+4. Type only two letters, such as `no`. The list may take about a second. The rest must stay responsive.
+
+| If | Then |
+|---|---|
+| `card: none` | Take it out, put it in, try another card. Then check the image's checksum |
+| `card: ok` but `roads: none` | Write the card again |
+| The map appears slowly | Note how long. An A1 or A2 card should show it within a second or two |
+
+## 5. GPS
+
+1. Unplug USB. Connect the GPS: 3.3 V, ground, its TX to pin 22 (GPIO30), its RX to pin 20 (GPIO29).
+2. The status line changes from `gps: silent` to `gps: talking` within 10 seconds.
+3. Go outside, or to a window. Within a few minutes: `position ok`, and the clock on the home screen is right.
+4. GPS and compass shows the accuracy. Outside it should fall below 10 ft.
+
+If it stays `silent`: swap the two data wires, and measure 3.3 V at the module.
+
+## 6. Compass
+
+1. Unplug USB. Connect the compass: 3.3 V, ground, SDA to pin 4, SCL to pin 6.
+2. The report says `compass: ok`. **Touch must still work**, because both share those wires.
+3. GPS and compass, "Set up the compass". Follow the steps, then compare with a phone's compass.
+
+## 7. The Heltec on its own
+
+Antenna on. Use the Heltec's own USB-C. It is not connected to NOMAD yet.
+
+1. Load Meshtastic 2.7.20 or newer and set it up as in the README.
+2. Read it back: `meshtastic --get lora.tx_power --get serial`. The power must be **22**, never more. Serial must be on, `PROTO`, 115200, pins 44 and 43.
+
+## 8. The Heltec and NOMAD
+
+1. Unplug everything. With the meter, check that the **4.7 kΩ resistor** sits between the Heltec's TX (GPIO43) and pin 31 (GPIO32).
+2. Connect ground, then that wire, then Heltec GPIO44 to pin 16 (GPIO28). Leave the mesh switch **off**.
+3. Plug in NOMAD. The line must say `mesh: power off, wire GPIO28 let go`.
+4. Measure GPIO28 again. **It must not sit at 3.3 V.** Also measure the Heltec's 3.3 V pin: it should be near 0 V. More than about 0.5 V means current is leaking into the unpowered radio: stop and note it.
+5. Switch the mesh radio on. "Mesh radio on" appears, and within about 20 seconds:
+
+       mesh: power on, wire GPIO28 attached, radio answers
+
+6. Switch it off. "Mesh radio off" appears at once, the line says `let go`, and GPIO28 drops.
+7. Do step 5 and 6 ten times. Then switch it off right after you send a message.
+
+| If | Then |
+|---|---|
+| `power off` with the switch on | The resistor wire is loose, or on the wrong pin |
+| `attached, no answer` | Serial settings on the Heltec (step 7), or the wire to GPIO44 |
+
+## 9. One harmless radio setting
+
+1. Settings, Mesh radio, Short name. Note the old one, and set `TST1`.
+2. **Save to the radio.** The radio restarts. Expect: "Saved. NOMAD read the settings back and they match."
+3. Check it from outside: unplug NOMAD, connect the Heltec's own USB, and run `meshtastic --info`. The short name is `TST1`, and `tx_power` is still 22.
+4. Set the old name back the same way.
+
+If NOMAD says the radio has not come back, follow what it shows. Do not change any other radio setting until this step works.
+
+Then send a message to a second Meshtastic radio, and one back.
+
+## 10. Wi-Fi, Bluetooth and the Scanner
+
+1. The status line shows a version after `wifi chip:`. NOMAD is made for 2.12.11. If it is older, the update is under Settings, Wi-Fi and Bluetooth chip. It is the one step that could leave that chip unusable, so decide it on its own day, and do not switch off during it.
+2. Settings, Wi-Fi: join your network. A wrong password must be reported as wrong.
+3. Without GPS, the clock takes its time from the internet.
+4. Scanner: Wi-Fi networks and Bluetooth devices appear. Leave it: the list is gone.
+
+## 11. Battery reading, still without a battery
+
+1. Home should say **No battery**. The status line shows the voltage NOMAD reads. Note it: with USB only, the board's charger may put a voltage there, and then NOMAD could show a percentage.
+2. If you have a USB power meter, note the current with the screen on, with it off, with the mesh radio on, and while it sends. NOMAD's time-left estimate needs these numbers.
+
+## 12. Routes and directions
+
+1. With a position, ask for a route a few miles away. Note how long it takes.
+2. Ask for one across the country. The first turn must appear within seconds, and the rest loads while you use NOMAD.
+3. Walk or ride along a short route. A passenger should hold NOMAD, not the driver.
+4. During directions, switch the mesh radio off and on. The directions must not stop.
+
+## 13. ATLAS
+
+Later, when ATLAS is within reach: see [LATER.md](LATER.md). Pairing and the Wi-Fi handoff come first, then ATLAS's screen.
+
+The picture decoder has never run. If colors on ATLAS's screen are swapped, change `JPEG_DEC_RGB_ELEMENT_ORDER_BGR` to `..._RGB` in `firmware/src/atlas_screen.h`.
+
+## 14. Leave it running
+
+Overnight, on USB, with everything connected. In the morning, the seconds in the status line show that it never restarted, and both `free` numbers should be about what they were after the first minute.

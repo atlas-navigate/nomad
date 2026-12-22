@@ -10,10 +10,14 @@ The full guide is the "NOMAD build guide" doc. This folder holds the files it re
 | `hardware/` | Wiring schematic (PDF, SVG) and parts list (CSV) |
 | `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, screens. Tested on a PC |
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
-| `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, in one file |
-| `card-tools/` | Makes the microSD card from OpenStreetMap extracts and ATLAS's `map.pmtiles` |
-| `atlas/` | Patch for Atlas Control, so ATLAS tells NOMAD which Wi-Fi it is moving to |
+| `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
+| `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |
+| `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 28 GB |
+| `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [to do later](docs/LATER.md) |
+| `atlas/` | Patch for Atlas Control: the link with NOMAD, and ATLAS's own screen on NOMAD |
 | `sim/` | Simulator and tests: `sim/run_all.sh region.osm.pbf [patched-atlas-folder]` |
+
+**First time? Follow [docs/BRINGUP.md](docs/BRINGUP.md).**
 
 **Don't fit the battery yet.** Open battery questions are listed under "Limits and open risks" in the build guide.
 
@@ -21,7 +25,7 @@ The full guide is the "NOMAD build guide" doc. This folder holds the files it re
 
 - Build and load: `cd firmware && pio run -t upload`, through the USB-C port marked USB TO UART.
 - Or load the ready-made file: `esptool --chip esp32p4 write_flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin`.
-- If the board has an older chip (revision 1.x), build with `pio run -e nomad_old_chip -t upload`. `esptool chip_id` shows the revision.
+- If the board has an older chip (revision 1.x), use `nomad_waveshare_p4_43_old_chip.bin`, or build with `pio run -e nomad_old_chip -t upload`. `esptool chip_id` shows the revision.
 
 ## Set up the Heltec V4
 
@@ -35,22 +39,46 @@ meshtastic --set serial.enabled true --set serial.mode PROTO --set serial.baud B
 
 Keep `lora.tx_power` at 22. At full power the Heltec can draw 0.75 A, and the mesh switch is rated for 0.5 A.
 
-## Test results (on a PC, 21 December 2026)
+## What has been tested
 
-- Routing: 2,000 random trips on real Baltimore and Harrisburg roads. All matched an exact shortest-path search.
-- Size: 4 million junction test network. Average trip 129 km: 185 card reads to find the route, 857 more to read every turn.
-- Directions: simulated 1 Hz GPS drives with 4 m noise, one forced detour each. Both rerouted and arrived.
-- City driving: with a 1 m GPS and the car 13 m to the side of the mapped road, no false reroutes.
-- Compass: 200 random sensor mountings, 8,000 headings around the US. Average error 0.5°, worst 3.1°, with a simulated sensor. Walking shake: worst 13°.
-- GPS settings: the second-band message matches u-blox's published bytes.
-- Message sealing: matches RFC 8439 and 20,000 random messages against OpenSSL.
-- Mesh switch: 2,000 random runs of switching the radio on and off. NOMAD always noticed within 0.4 s and never reported it wrong.
-- Build: compiles and links for the ESP32-P4, both chip revisions (1.5 MB).
-- Messages: both directions checked against Meshtastic's official Python library.
-- ATLAS link: ten situations against the patched ATLAS app, including a changed Wi-Fi, a changed address, a missed switch and an impostor.
-- ATLAS's own tests: same results with and without the patch (31 fail on this x86 PC both ways, because they need the Jetson).
+As of 22 December 2026.
+
+### Tested on a PC
+
+Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulated parts.
+
+| Part | How |
+|---|---|
+| Routing, full US card | 2,000 random routes, all as fast as an exact search of the whole country. Average 1,967 km and 2,085 card reads; worst 4,792 |
+| US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
+| Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
+| Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
+| Messages and radio settings | Against Meshtastic's official Python library. A locked setting or a power above 22 is never sent |
+| Wi-Fi, clock, battery, calculator, compass, Scanner | Simulated networks, discharge curves, sensors and radio packets |
+| Message sealing | RFC 8439, and random messages against OpenSSL |
+| Link with ATLAS | Against the real ATLAS app: changed Wi-Fi, changed address, an impostor |
+| ATLAS's screen on NOMAD | The real ATLAS app, nginx and browser: 30 pictures per second, 109 to 177 ms from touch to picture, back on NOMAD in under 2 s when ATLAS disappears |
+| ATLAS's own tests | The same 7 fail on this PC with and without the patch. Installer and migration tests pass in Ubuntu 24.04 |
+| Screens | About 140 pictures, each looked at. Everything that can be tapped is at least 48 pixels |
+| Firmware | Builds for both chip versions |
+
+### Tested on the board
+
+Nothing yet.
+
+### Not tested
+
+- Everything in `firmware/src/`: screen, touch, card reader, GPS, compass, the mesh wire, Wi-Fi, Bluetooth, the JPEG decoder and TLS on the real chip.
+- Speed and memory on the real chip, and how long a route takes from a real card.
+- Whether a little current leaks into the Heltec while it is off, and what NOMAD draws.
+- Battery percentage and time left on a real battery.
+- The update of the Wi-Fi and Bluetooth chip, and drones that use long-range Bluetooth.
+- ATLAS's screen on a real Jetson: speed, memory, and its effect on Ray. See [docs/LATER.md](docs/LATER.md).
+- Routes against another router.
 
 ## Licences of what this uses
 
 Inter font: SIL OFL. Screen start-up code: MIT (ultramcu) and Apache-2.0 (Waveshare). Magnetic north: World Magnetic Model 2025, public domain. GT911 touch driver: Apache-2.0. Map data: OpenStreetMap contributors, ODbL (show the credit in the product).
-The Heltec radio runs Meshtastic firmware, GPL-3.0, as a separate device. NOMAD's own code talks to it over a wire and contains none of it.
+The Heltec radio runs Meshtastic firmware, GPL-3.0, as a separate device. NOMAD's own code talks to it over a wire. Its list of radio settings (`firmware/core/radio_fields.h`) is made from Meshtastic's definition files, which are GPL-3.0 too: have that checked before you sell NOMAD with closed source.
+QR codes: Project Nayuki, MIT. Drone Remote ID: Open Drone ID, Apache-2.0. Bluetooth maker names: Nordic Semiconductor, BSD 3-Clause.
+Map card: see `card-tools/LICENSE_MAP_DATA.txt`.

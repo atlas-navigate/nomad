@@ -322,6 +322,8 @@ static void meshPowerChanged() {
   wake();
 }
 
+#include "serial_report.h"
+
 void setup() {
   meshWire.setPin = meshTxPin;
   meshTxPin(false);                                     // before anything else
@@ -344,6 +346,7 @@ void setup() {
   app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
+  reportStart(card);
   meshBegin();                                          // meshc connects when the radio's line comes up
   GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
 }
@@ -437,5 +440,6 @@ void loop() {
   if (screenOn) {
     drawScreen(*app, ms);
   }
+  reportStatus(ms);
   delay(screenOn ? 5 : 40);
 }
