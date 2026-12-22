@@ -29,7 +29,8 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 - [ ] Try a long press on a real ATLAS page.
 - [ ] Install through ATLAS's own installer, then check that it works with the internet unplugged.
 - [x] Compare city-to-city routes with another router. Done on the PC with Valhalla: [ROUTE_CHECK.md](ROUTE_CHECK.md).
-- [ ] If everything passes: decide whether the changes go into the Atlas Control repository. Until then they are the patch in `atlas/`.
+- [x] Put the changes into Atlas Control's `main` branch.
+- [ ] When the test copy passes: make a signed Atlas release and install it, then add the browser. See [atlas/README.md](../atlas/README.md).
 - [ ] If the targets are missed: show the numbers and ask. The fallback is NOMAD's own screens for Home, Ray, Messages and Alerts.
 
 ## To decide

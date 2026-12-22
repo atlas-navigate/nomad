@@ -1,6 +1,13 @@
-# Patch for Atlas Control
+# NOMAD support in Atlas Control
 
-`atlas-nomad-link.patch` holds everything Atlas needs for NOMAD, on top of commit `ce94387` of its `main` branch. The same work is the branch `nomad-link` in `~/project/atlas-control-nomad`. Nothing has been pushed, and nothing has been installed on a Jetson.
+Everything Atlas needs for NOMAD is in the `main` branch of [Atlas Control](https://github.com/atlas-navigate/atlas-control) since 22 December 2026. **It is not in a release yet** (the newest is 0.1.3), and has not been installed on a Jetson.
+
+An Atlas gets it in two steps:
+
+1. **A signed release** newer than 0.1.3, made as in Atlas's `docs/RELEASES.md`. The owner installs it under Settings, Software Update.
+2. **The browser**, once, with Internet: `sudo ./install.sh --from-github --only 35`, run from an up-to-date copy of the Atlas repository on that Atlas. An update does not bring it. Without it NOMAD still connects, but can't show Atlas's screen. A new install does this by itself.
+
+`atlas-nomad-link.patch` is the same work as a patch, for an Atlas at commit `ce94387`:
 
     cd atlas-control
     git checkout -b nomad-link ce94387

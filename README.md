@@ -74,7 +74,7 @@ From then on NOMAD finds that Atlas by itself, also after it moves to another Wi
 
 **Messages you send on Atlas's screen come from Atlas's radio.** To write as yourself, use NOMAD's own Messages.
 
-This needs the [patch for Atlas](atlas/README.md), and has not been tried on a real Atlas yet.
+This needs an Atlas with [NOMAD support](atlas/README.md), newer than release 0.1.3. It has not been tried on a real Atlas yet.
 
 ### Scanner
 
@@ -257,7 +257,7 @@ NOMAD is ready: see [How to use it](#how-to-use-it).
 
 ### Step 7: Connect an Atlas (optional)
 
-The Atlas needs NOMAD's patch first: [atlas/README.md](atlas/README.md). Then open the **ATLAS** tab on NOMAD and tap **Connect to Atlas**. This has not been tried on a real Atlas yet.
+The Atlas needs NOMAD support, which is newer than release 0.1.3: [atlas/README.md](atlas/README.md). Then open the **ATLAS** tab on NOMAD and tap **Connect to Atlas**. This has not been tried on a real Atlas yet.
 
 ### Updating later
 
