@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
       kinds += s > 0;
     }
     printf("      %d different screens reached\n", kinds);
-    ok(kinds >= 22, "random taps reached nearly every screen without a crash");
+    ok(kinds >= 24, "random taps reached nearly every screen without a crash");
   };
   p.run();
   printf("      %d pages checked\n", pages);

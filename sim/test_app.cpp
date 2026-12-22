@@ -97,5 +97,65 @@ int main() {
     printf("      missing: %s\n", missing.c_str());
   }
   ok(missing.empty(), "the keyboard can type every printable character");
+
+  // The calculator, by pressing where its keys are.
+  a.screen = App::HOME;
+  a.draw(g);
+  auto calc = [&](const char *keys) {
+    a.open(App::CALC);
+    static const char *ROWS[] = {"C()<", "789/", "456*", "123-", "0.%+", "~=  "};
+    for (; *keys; keys++) {
+      for (int r = 0; r < 6; r++) {
+        for (int c = 0; c < 4; c++) {
+          if (ROWS[r][c] == *keys) {
+            press(c * 120 + 60, 300 + r * 71 + 35);
+          }
+        }
+      }
+    }
+    return a.calcShown();
+  };
+  struct { const char *keys, *shown; } SUMS[] = {
+      {"C0.1+0.2=", "0.3"}, {"C2+3*4=", "14"}, {"C1/3=*3=", "1"}, {"C5+-3=", "2"}, {"C5*-3=", "-15"}, {"C5~=", "-5"}, {"C5-3~=", "8"}, {"C5~~=", "5"}, {"C(2+3)~*2=", "-10"},
+      {"C12<+1=", "2"}, {"C5/0=", "Can't divide by zero"}, {"C5+=", "Not finished yet"}, {"C200+10%=", "220"}, {"C007=", "7"}, {"C.5*4=", "2"}, {"C1.2.3=", "1.23"}, {"C2+3=7*2=", "14"}, {"C2+3=*2=", "10"}, {"C)5=", "5"}, {"C+5=", "5"}};
+  int off = 0;
+  for (auto &s : SUMS) {
+    std::string got = calc(s.keys);
+    if (got != s.shown) {
+      off++;
+      printf("      %s shows %s, not %s\n", s.keys, got.c_str(), s.shown);
+    }
+  }
+  ok(!off, "the calculator's keys");
+  for (int i = 0; i < 30; i++) {
+    calc("C1+1=");
+  }
+  ok(a.calcPast() == 20, "the last 20 results are kept");
+
+  // Battery warnings: once at 15%, once at 5%, and one call when it is empty.
+  {
+    App b(r, m, mesh);
+    int low = 0, empty = 0, highest = 100, rises = 0;
+    b.onBatteryLow = [&] { low++; };
+    b.onBatteryEmpty = [&] { empty++; };
+    b.ms = 1000;
+    float at = .3f;
+    while (at > 0 && !empty) {
+      at -= 330 * 5 / 3600.f / 4000;
+      b.ms += 5000;
+      b.onBattery(int(Battery::volts(at) - 330 * .15f));
+      if (b.st.battery >= 0) {
+        rises += b.st.battery > highest;
+        highest = b.st.battery;
+      }
+    }
+    printf("      empty was called at %.1f%% real charge\n", at * 100);
+    ok(low == 2 && empty == 1 && !rises && at < .05f, "warnings at 15% and 5%, then empty, each once");
+    for (int i = 0; i < 10; i++) {
+      b.ms += 5000;
+      b.onBattery(30);
+    }
+    ok(b.st.battery == -1 && b.st.batteryLeft == "No battery", "no battery is said so");
+  }
   return bad != 0;
 }

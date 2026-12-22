@@ -75,11 +75,11 @@ inline void App::drawHome(Gfx &g) {
     hit({12, y, g.W - 24, 64}, std::move(f));
     y += 72;
   };
-  std::string power = std::to_string(st.battery) + "%";
-  if (!st.batteryLeft.empty()) {
-    power += "  " + st.batteryLeft;
+  std::string charge = batteryText();
+  if (st.battery >= 0 && !st.batteryLeft.empty()) {
+    charge += "   " + st.batteryLeft;
   }
-  card("Battery", power, st.battery < 15 ? RED : TXT, [this] { open(S_BATTERY); });
+  card("Battery", charge, st.battery >= 0 && st.battery <= 15 && !st.charging ? RED : TXT, [this] { open(S_BATTERY); });
   int un = mesh.unread();
   card("Messages", un ? std::to_string(un) + " unread" : "None unread", un ? ORANGE : TXT, [this] {
     screen = MSGS;
@@ -101,6 +101,8 @@ inline void App::drawHome(Gfx &g) {
         open(GPS);
       } else if (i == 3) {
         open(SETTINGS);
+      } else if (i == 0) {
+        open(CALC);
       } else {
         toast("Not built yet");
       }

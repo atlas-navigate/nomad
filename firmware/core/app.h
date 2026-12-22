@@ -2,6 +2,8 @@
 #pragma once
 #include <ctime>
 #include "atlas_link.h"
+#include "battery.h"
+#include "calc.h"
 #include "clock.h"
 #include "compass.h"
 #include "guide.h"
@@ -26,11 +28,15 @@ class App {
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
+  Battery power; bool lit = true; std::function<void()> onBatteryLow, onBatteryEmpty;       // lit: the screen is on
   // ---- inputs
+  std::string calcShown() const { return !sumError_.empty() ? sumError_ : summed_ ? Calc::show(answer_) : ""; }
+  size_t calcPast() const { return sums_.size(); }
+  void onBattery(int millivolts);                       // the average of the last five seconds
   void onFix(const Fix &f) { bool was = fix.valid; fix = f; if (!f.valid) { dirty |= was; return; } if (f.utc) now = f.utc; turned(); if (nav.active && nav.update(f)) { char keep[96]; snprintf(keep, 96, "%s", nav.destName); if (!nav.start(pt(f), f.course, nav.dest, keep)) toast("No route from here"); else toast("Rerouting"); } if (nav.active) { prompt(); if (nav.arrived) { toast("You have arrived"); if (onTurn) onTurn("You have arrived"); nav.stop(); } } dirty = true; }
   // Raw motion and compass readings, 20 times a second. Returns true when setup has just finished and should be saved.
   bool onMotion(V3 a, V3 m) {
@@ -88,14 +94,14 @@ class App {
     }
     g.text(16, 8, b, F13, TXT);
     int x = g.W - 16;
-    snprintf(b, 24, "%d%%", st.battery);
+    snprintf(b, 24, st.battery < 0 ? "--" : "%d%%", st.battery);
     x -= Gfx::width(F13, b);
-    g.text(x, 8, b, F13, st.battery < 15 ? RED : TXT);
+    g.text(x, 8, b, F13, st.battery >= 0 && st.battery <= 15 ? RED : TXT);
     x -= 34;
     g.round(x, 11, 25, 13, 3, DIM);
     g.round(x + 2, 13, 21, 9, 2, BG);
     g.rect(x + 25, 15, 2, 5, DIM);
-    g.rect(x + 3, 14, std::max(1, 19 * st.battery / 100), 7, st.charging ? GREEN : st.battery < 15 ? RED : TXT);
+    g.rect(x + 3, 14, std::max(0, 19 * st.battery / 100), 7, st.charging ? GREEN : st.battery <= 15 ? RED : TXT);
     auto label = [&](const char *t, Color c) {
       x -= Gfx::width(F13, t) + 14;
       g.text(x, 8, t, F13, c);
@@ -316,6 +322,20 @@ class App {
   void drawDisplay(Gfx &g);
   void drawTime(Gfx &g);
   void drawBattery(Gfx &g);
+  std::string batteryText() const { return st.battery < 0 ? "No battery" : std::to_string(st.battery) + "%"; }
+  int warned_ = 100;
+  bool wasEmpty_ = false;
+  // ---- calculator
+  struct Sum { std::string text; Dec before, answer; };
+  std::string sum_, sumError_;                          // what is typed. A stands for the last answer
+  Dec answer_;
+  bool summed_ = false;                                 // = was just pressed
+  std::vector<Sum> sums_;
+  void calcKey(char k);
+  int calcLine(Gfx *g, int x, int y, const std::string &t, const Dec &a, const Font &f, Color c);
+  void calcText(Gfx &g, int right, int y, int maxW, int lines, const std::string &t, const Dec &a, const Font &f, Color c);
+  void drawCalc(Gfx &g);
+  void drawCalcPast(Gfx &g);
   void drawAbout(Gfx &g);
   void drawLicenses(Gfx &g);
   void drawReset(Gfx &g);
@@ -344,5 +364,6 @@ class App {
 }  // namespace nomad
 #include "screens_kit.h"
 #include "screens_home.h"
+#include "screens_calc.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

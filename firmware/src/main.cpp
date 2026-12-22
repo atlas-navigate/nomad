@@ -157,7 +157,8 @@ static bool motionRead(V3 &a, V3 &m) {
 }
 
 static void lightScreen() { board_p4_set_brightness(std::max(5, app->set.brightness * 255 / 100)); }
-static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; lightScreen(); app->dirty = true; } }
+static void batteryEmpty();
+static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; lightScreen(); app->dirty = true; if (app->power.empty) app->toast("The battery is empty. Charge NOMAD"); } }
 
 // ---------------------------------------------------------------- what the person chose
 static void loadChoices() {
@@ -181,6 +182,14 @@ static void saveChoices() {
   prefs.putBool("night", app->night);
   prefs.putBool("hour24", app->st.hour24);
   lightScreen();
+}
+static void saveBattery() { prefs.putBytes("battery", &app->power.save, sizeof app->power.save); }
+static void loadBattery() {
+  BatterySave b;
+  if (prefs.getBytes("battery", &b, sizeof b) == sizeof b) {
+    app->power.restore(b);
+  }
+  app->power.capacity = app->set.batteryMah;            // not setCapacity: what was saved already belongs to this size
 }
 // Only NOMAD's own things. The mesh radio keeps its settings, and the map card is never written.
 static void eraseEverything() {
@@ -323,6 +332,9 @@ void setup() {
   loadRadio();
   wifi = app->wifi = new WifiManager(wifiHal());
   wifi->load(prefs.getString("wifi", "").c_str());
+  loadBattery();
+  app->onBatteryLow = wake;
+  app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
   meshBegin();                                          // meshc connects when the radio's line comes up
@@ -356,6 +368,15 @@ static void wifiNews(uint32_t ms) {
   }
 }
 
+// Nearly empty: keep everything and go dark. A touch still lights the screen for ten seconds, to say why.
+static void batteryEmpty() {
+  saveMessages();
+  saveChoices();
+  saveBattery();
+  screenOn = false;
+  board_p4_backlight(false);
+}
+
 void loop() {
   static uint32_t timeAt = 0, beat = 0, sync = 0, pos = 0, bat = 0, drawn = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
   while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) wallClock.set(GPS_TIME, nmea.fix.utc, ms), timeAt = ms; app->onFix(nmea.fix); } }
@@ -373,10 +394,29 @@ void loop() {
   { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
   { std::vector<ToMesh> o; { std::lock_guard<std::mutex> g(linkLock); o.swap(outMesh); } for (auto &m : o) meshc.sendPrivate(m.d, m.to); }
   if (!meshc.synced && ms - sync > 4000) { sync = ms; meshc.connect(); } if (meshc.synced && ms - beat > 240000) { beat = ms; meshc.heartbeat(); } app->st.radioOk = meshc.synced; if (nmea.fix.valid && ms - pos > 60000) { pos = ms; meshc.sharePosition(nmea.fix.lat, nmea.fix.lon, 0, nmea.fix.utc); }
-  if (ms - bat > 5000) { bat = ms; float v = analogReadMilliVolts(BAT_ADC) * BAT_SCALE * 1e-3f; app->st.millivolts = int(v * 1000); int p = constrain(int((v - 3.35f) / (4.15f - 3.35f) * 100), 0, 100); if (abs(p - app->st.battery) > 1) app->st.battery = p, app->dirty = true; }
+  {                                                     // the battery: many readings, averaged over five seconds
+    static uint32_t read = 0, kept = 0;
+    static float sum = 0;
+    static int count = 0;
+    if (ms - read >= 250) {
+      read = ms;
+      sum += analogReadMilliVolts(BAT_ADC);
+      count++;
+    }
+    if (ms - bat > 5000 && count) {
+      bat = ms;
+      app->lit = screenOn;
+      app->onBattery(int(sum / count * BAT_SCALE));
+      sum = count = 0;
+      if (ms - kept > 1800000) {
+        kept = ms;
+        saveBattery();
+      }
+    }
+  }
   static bool btn = false; bool bn = !digitalRead(BTN_ACTION); if (bn && !btn) { if (screenOn) app->action(); wake(); } btn = bn;
   int x = 0, y = 0; bool p = false; board_p4_touch_read(&x, &y, &p);
   if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
-  app->tick(); if (screenOn && !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u) { screenOn = false; board_p4_backlight(false); saveMessages(); }           // the map stays lit while navigating
+  app->tick(); if (screenOn && (app->power.empty ? ms - idleAt > 10000 : !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u)) { screenOn = false; board_p4_backlight(false); saveMessages(); saveBattery(); }           // the map stays lit while navigating
   if (screenOn && app->dirty && ms - drawn > 60) { drawn = ms; uint16_t *fb = board_p4_get_framebuffer(); if (fb) { Gfx g(fb, 480, 800); app->draw(g); board_p4_flush_region(0, 0, 480, 800, fb); board_p4_present(); } } else delay(screenOn ? 5 : 40);
 }

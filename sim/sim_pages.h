@@ -167,6 +167,44 @@ struct Pages {                                          // a friend of App, so i
     a.now = 0;
     shot("home_no_time");
     a.now = real;
+    auto type = [&](const char *keys) {
+      for (; *keys; keys++) {
+        a.calcKey(*keys);
+      }
+    };
+    go(App::CALC);
+    shot("calc_empty");
+    type("12.5*(3+4)-200/8");
+    shot("calc");
+    type("=");
+    shot("calc_answer");
+    type("C5/0=");
+    shot("calc_zero");
+    type("C123456789012*987654321098-55555.5555/(77777-33333)*-5+1");
+    shot("calc_long");
+    type("=C200+10%=/3=");
+    shot("calc_third");
+    a.open(App::CALC_PAST);
+    shot("calc_history");
+    a.calcKey('C');
+    Status keep = a.st;
+    a.screen = App::HOME;
+    a.st.batteryLeft = "About 4 h left";
+    shot("home_battery");
+    a.st.battery = 9;
+    a.st.batteryLeft = "About 40 min left";
+    shot("home_battery_low");
+    a.st.battery = 64;
+    a.st.charging = true;
+    a.st.batteryLeft = "Charging";
+    shot("home_charging");
+    a.st.battery = -1;
+    a.st.charging = false;
+    a.st.batteryLeft = "No battery";
+    shot("home_no_battery");
+    go(App::S_BATTERY);
+    shot("battery_none");
+    a.st = keep;
     go(App::SETTINGS);
     all("settings");
     a.openWifi();

@@ -9,7 +9,7 @@ inline void App::drawSettings(Gfx &g) {
   row(g, "GPS and compass", "", [this] { open(GPS); });
   row(g, "Display", std::to_string(set.brightness) + "%", [this] { open(S_DISPLAY); });
   row(g, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, [this] { open(S_TIME); });
-  row(g, "Battery", std::to_string(st.battery) + "%", [this] { open(S_BATTERY); });
+  row(g, "Battery", batteryText(), [this] { open(S_BATTERY); });
   row(g, "About NOMAD", std::string("Version ") + NOMAD_VERSION, [this] { open(S_ABOUT); });
   row(g, "Reset", "", [this] { open(S_RESET); });
   endPage(g);
@@ -264,11 +264,44 @@ inline void App::drawTime(Gfx &g) {
 }
 
 // ---------------------------------------------------------------- battery, about, reset
+inline void App::onBattery(int mv) {
+  Load load;
+  load.screen = lit;
+  load.atlas = screen == ATLAS && st.atlas == AtlasLink::ONLINE;
+  load.brightness = set.brightness;
+  power.sample(mv, load, ms);
+  int percent = power.present ? power.percent : -1;
+  std::string left = power.left();
+  st.millivolts = mv;
+  dirty |= percent != st.battery || left != st.batteryLeft || power.charging != st.charging || screen == S_BATTERY;
+  st.battery = percent;
+  st.batteryLeft = left;
+  st.charging = power.charging;
+  if (percent < 0 || power.charging || percent > 20) {
+    warned_ = 100;
+  } else {
+    for (int at : {5, 15}) {
+      if (percent <= at && warned_ > at) {
+        warned_ = at;
+        char t[64];
+        snprintf(t, 64, "Battery at %d%%. Charge NOMAD soon", percent);
+        toast(t);
+        if (onBatteryLow) {
+          onBatteryLow();
+        }
+      }
+    }
+  }
+  if (power.empty && !wasEmpty_ && onBatteryEmpty) {
+    onBatteryEmpty();
+  }
+  wasEmpty_ = power.empty;
+}
 inline void App::drawBattery(Gfx &g) {
   page(g, "Battery");
   char v[16];
   snprintf(v, 16, "%d.%02d V", st.millivolts / 1000, st.millivolts % 1000 / 10);
-  row(g, "Charge", std::to_string(st.battery) + "%");
+  row(g, "Charge", batteryText());
   row(g, "Time left", st.batteryLeft.empty() ? "Working it out" : st.batteryLeft);
   row(g, "Voltage", st.millivolts ? v : "-");
   row(g, "Battery size", std::to_string(set.batteryMah) + " mAh", [this] {
@@ -284,12 +317,13 @@ inline void App::drawBattery(Gfx &g) {
         return "Type a number from 500 to 20000.";
       }
       set.batteryMah = n;
+      power.setCapacity(n);
       onSettings();
       return "";
     };
     ask(e);
   });
-  note(g, "NOMAD can only measure the battery's voltage, so these are estimates.", DIM, F13);
+  note(g, "NOMAD can only measure the battery's voltage, so these are estimates. They get better after the battery has been used from full to nearly empty once.", DIM, F13);
   endPage(g);
 }
 inline void App::drawAbout(Gfx &g) {

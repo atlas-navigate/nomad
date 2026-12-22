@@ -240,6 +240,8 @@ inline void App::drawMore(Gfx &g) {
     case S_ABOUT: drawAbout(g); break;
     case S_LICENSES: drawLicenses(g); break;
     case S_RESET: drawReset(g); break;
+    case CALC: drawCalc(g); break;
+    case CALC_PAST: drawCalcPast(g); break;
     case ENTRY: drawEntry(g); break;
     case CHOOSE: drawChoose(g); break;
     case CONFIRM: drawConfirm(g); break;
