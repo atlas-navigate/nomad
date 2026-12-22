@@ -50,6 +50,7 @@ export B
   [[ -n "$VIEW" ]] && echo "view_host view_host.cpp -lssl -lcrypto -ljpeg"
   echo "sim sim.cpp -lz"
   echo "us_card us_card.cpp -lz"                            # run by card-tools/build_us_card.sh, on the full card
+  echo "route_pairs route_pairs.cpp"                       # for compare_routes.py
   for t in test_*.cpp; do
     libs=""
     [[ $t == test_seal.cpp ]] && libs="-lcrypto"
