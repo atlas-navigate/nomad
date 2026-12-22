@@ -104,7 +104,7 @@ inline void App::drawHome(Gfx &g) {
       } else if (i == 0) {
         open(CALC);
       } else {
-        toast("Not built yet");
+        open(SCAN);
       }
     });
   }

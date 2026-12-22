@@ -13,7 +13,7 @@ struct Pages {                                          // a friend of App, so i
   std::string tooSmall() {
     for (auto &h : a.hits_) {
       Rect r = h.r;
-      bool cut = r.y == 96 || r.y + r.h == a.pageEnd_;
+      bool cut = r.y == (a.screen == App::SCAN ? 152 : 96) || r.y + r.h == a.pageEnd_;           // where the list begins
       if (r.w < 48 || (r.h < 48 && !cut) || r.x + r.w < 48 || r.x > 432) {
         char b[80];
         snprintf(b, 80, "%d,%d size %d x %d", r.x, r.y, r.w, r.h);
@@ -133,7 +133,7 @@ struct Pages {                                          // a friend of App, so i
     }
     WifiState up;
     WifiHal h;
-    h.startScan = [] { return true; };
+    h.startScan = [](bool) { return true; };
     h.scanned = [&](std::vector<WifiSeen> &v) {
       v = air;
       return 0;
@@ -187,6 +187,94 @@ struct Pages {                                          // a friend of App, so i
     a.open(App::CALC_PAST);
     shot("calc_history");
     a.calcKey('C');
+    // The Scanner, with things to hear.
+    int blue = 1;
+    a.scan.hal.bluetooth = [](bool) {};
+    a.scan.hal.bluetoothState = [&] { return blue; };
+    a.scan.hal.lookUp = [] {};
+    auto advert = [&](int id, int rssi, std::vector<uint8_t> d) {
+      uint8_t at[6] = {uint8_t(id), 0x22, 0x33, 0x44, 0x55, 0xC6};
+      a.scan.heardBluetooth(at, id % 2, rssi, d.data(), d.size(), a.ms);
+    };
+    go(App::SCAN);
+    a.tick();
+    shot("scanner_empty");
+    ODID_UAS_Data u;
+    odid_initUasData(&u);
+    u.BasicID[0].UAType = ODID_UATYPE_HELICOPTER_OR_MULTIROTOR;
+    u.BasicID[0].IDType = ODID_IDTYPE_SERIAL_NUMBER;
+    strcpy(u.BasicID[0].UASID, "1581F4XYZ0123456789A");
+    u.Location.Status = ODID_STATUS_AIRBORNE;
+    u.Location.Latitude = a.fix.lat + .004;
+    u.Location.Longitude = a.fix.lon;
+    u.Location.Height = 61;
+    u.Location.HeightType = ODID_HEIGHT_REF_OVER_GROUND;
+    u.Location.SpeedHorizontal = 8;
+    u.Location.Direction = 90;
+    ODID_BasicID_encoded id;
+    ODID_Location_encoded where;
+    encodeBasicIDMessage(&id, &u.BasicID[0]);
+    encodeLocationMessage(&where, &u.Location);
+    auto rid = [](const void *m) {
+      std::vector<uint8_t> v = {30, 0x16, 0xFA, 0xFF, 0x0D, 1};
+      v[0] = 30;
+      v.insert(v.end(), (const uint8_t *)m, (const uint8_t *)m + 25);
+      return v;
+    };
+    for (int s = 0; s < 62; s++) {
+      a.ms += 1000;
+      int wave = int(8 * sin(s / 6.f));
+      advert(1, -52 + wave, {2, 1, 6, 11, 9, 'K', 'i', 't', 'c', 'h', 'e', 'n', ' ', 'T', 'V', 5, 0xFF, 0x75, 0x00, 1, 2});
+      advert(2, -61 - wave, {0x1E, 0xFF, 0x4C, 0x00, 0x12, 0x19, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 0, 0});
+      advert(3, -70, {6, 0xFF, 0x4C, 0x00, 0x10, 2, 1});
+      advert(4, -83, {3, 3, 0x0D, 0x18, 9, 9, 'H', 'R', ' ', 'S', 't', 'r', 'a', 'p'});
+      advert(5, -91, {2, 1, 6});
+      advert(6, -74 + wave / 2, rid(s % 2 ? (void *)&id : (void *)&where));
+      if (s == 20) {
+        a.scan.heardDevice("Office printer", "Printer", "192.168.1.30", a.ms);
+      }
+      a.tick();
+      w.poll(a.ms);
+      a.tick();
+      w.poll(a.ms + 1);
+    }
+    all("scanner");
+    a.filter_ = 4;
+    shot("scanner_drones");
+    a.filter_ = 0;
+    for (const char *k : {"bC6:55:44:33:22:02", "bC6:55:44:33:22:06", "wHomeNet"}) {
+      a.open(App::SCAN_ITEM);
+      a.scan.focus = k;
+      all(std::string("scanner_item_") + (k[0] == 'w' ? "wifi" : k[17] == '2' ? "tracker" : "drone"));
+      a.back();
+    }
+    a.open(App::SCAN_ITEM);
+    for (auto &f : a.scan.all) {
+      if (f->kind == F_MESH && f->hops == 0) {
+        a.scan.focus = f->key;
+      }
+    }
+    shot("scanner_item_mesh");
+    a.open(App::SCAN_HELP);
+    all("scanner_help");
+    blue = 2;
+    a.st.wifiChip = "2.3.0";
+    a.st.wifiChipNew = "2.12.11";
+    go(App::SCAN);
+    a.tick();
+    shot("scanner_no_bluetooth");
+    a.open(App::S_CHIP);
+    shot("chip_no_wifi");
+    a.st.wifiUp = true;
+    shot("chip_update");
+    a.st.chipUpdate = 37;
+    shot("chip_updating");
+    a.st.chipUpdate = -1;
+    a.st.wifiUp = false;
+    a.st.wifiChip = "2.12.11";
+    blue = 1;
+    a.screen = App::HOME;
+    a.tick();
     Status keep = a.st;
     a.screen = App::HOME;
     a.st.batteryLeft = "About 4 h left";

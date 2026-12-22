@@ -20,7 +20,7 @@ struct Radio {
 
   WifiHal hal() {
     WifiHal h;
-    h.startScan = [this] {
+    h.startScan = [this](bool) {
       scans++;
       scanning = true;
       scanEnd = now + 2000;

@@ -9,11 +9,12 @@
 #include "guide.h"
 #include "mesh_client.h"
 #include "radio_config.h"
+#include "scanner.h"
 #include "tilemap.h"
 #include "wifi_manager.h"
 namespace nomad {
 struct Status { int battery = 100; bool charging = false; bool sdOk = true, mapOk = true, roadsOk = true; AtlasLink::State atlas = AtlasLink::UNPAIRED; std::string atlasName, atlasHost, atlasWifi, pairCode; bool hour24 = false; bool radioOk = true;
-  bool wifiUp = false; std::string wifiName; TimeFrom timeFrom = NO_TIME; int millivolts = 0; std::string batteryLeft, wifiChip; };
+  bool wifiUp = false; std::string wifiName; TimeFrom timeFrom = NO_TIME; int millivolts = 0; std::string batteryLeft, wifiChip, wifiChipNew; int chipUpdate = -1; };      // chipUpdate: percent done, 101 finished, -1 not running, -2 failed
 // What the person chose on the Settings pages. The main program saves it and carries it out.
 struct Choices {
   uint8_t brightness = 80;                              // percent
@@ -28,11 +29,12 @@ class App {
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
   Battery power; bool lit = true; std::function<void()> onBatteryLow, onBatteryEmpty;       // lit: the screen is on
+  Scanner scan; std::function<void()> onChipUpdate;
   // ---- inputs
   std::string calcShown() const { return !sumError_.empty() ? sumError_ : summed_ ? Calc::show(answer_) : ""; }
   size_t calcPast() const { return sums_.size(); }
@@ -44,7 +46,7 @@ class App {
     if (ms - turnedMs_ > 200) turned(); return done;
   }
   void turned() { float d = face.update(ms, fix, compass); if ((d < 0) != (shown_ < 0) || (d >= 0 && fabs(turnAngle(shown_, d)) > 4)) { shown_ = d; turnedMs_ = ms; if (screen == MAP) dirty = true; } }
-  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); }
+  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); }
   void go(Point to, const char *name) { if (!fix.valid) { toast("Waiting for GPS"); return; } snprintf(pend_, 96, "%s", name); if (!nav.start(pt(fix), fix.course, to, pend_)) { toast("No road route to there"); return; } spoken_ = -1; follow = true; view.zoom = 16; screen = MAP; dirty = true; }
   void open(Screen s) { trail_.push_back({screen, scroll_}); screen = s; scroll_ = 0; dirty = true; }
   void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastOn_ = true; toastAt_ = ms; dirty = true; }
@@ -325,6 +327,16 @@ class App {
   std::string batteryText() const { return st.battery < 0 ? "No battery" : std::to_string(st.battery) + "%"; }
   int warned_ = 100;
   bool wasEmpty_ = false;
+  // ---- scanner
+  int filter_ = 0;
+  void scanTick();
+  static bool chipOld(const std::string &has, const std::string &wants);
+  static std::string since(int s);
+  bool scanProblem(Gfx &g);
+  void drawScan(Gfx &g);
+  void drawScanItem(Gfx &g);
+  void drawScanHelp(Gfx &g);
+  void drawChip(Gfx &g);
   // ---- calculator
   struct Sum { std::string text; Dec before, answer; };
   std::string sum_, sumError_;                          // what is typed. A stands for the last answer
@@ -365,5 +377,6 @@ class App {
 #include "screens_kit.h"
 #include "screens_home.h"
 #include "screens_calc.h"
+#include "screens_scanner.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

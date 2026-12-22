@@ -10,6 +10,7 @@ inline void App::drawSettings(Gfx &g) {
   row(g, "Display", std::to_string(set.brightness) + "%", [this] { open(S_DISPLAY); });
   row(g, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, [this] { open(S_TIME); });
   row(g, "Battery", batteryText(), [this] { open(S_BATTERY); });
+  row(g, "Wi-Fi and Bluetooth chip", chipOld(st.wifiChip, st.wifiChipNew) ? "Update" : "", [this] { open(S_CHIP); });
   row(g, "About NOMAD", std::string("Version ") + NOMAD_VERSION, [this] { open(S_ABOUT); });
   row(g, "Reset", "", [this] { open(S_RESET); });
   endPage(g);
@@ -352,6 +353,8 @@ inline void App::drawLicenses(Gfx &g) {
   note(g, "Letters: Inter, SIL Open Font License.");
   note(g, "Screen start-up code: MIT (ultramcu) and Apache 2.0 (Waveshare). Touch driver: Apache 2.0.");
   note(g, "QR codes: Project Nayuki, MIT License.");
+  note(g, "Drone Remote ID: Open Drone ID, Apache License 2.0.");
+  note(g, "Bluetooth maker names: Nordic Semiconductor, BSD 3-Clause License.");
   note(g, "Magnetic north: World Magnetic Model 2025, public domain.");
   note(g, "The mesh radio is a separate device that runs Meshtastic (GPL 3.0). NOMAD's list of its settings is made from Meshtastic's own definition files (GPL 3.0). Meshtastic is a trademark of Meshtastic LLC.");
   endPage(g);

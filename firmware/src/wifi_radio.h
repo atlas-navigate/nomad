@@ -13,7 +13,7 @@ static std::atomic<int> wifiTries{0};
 static std::atomic<bool> wifiJoined{false}, wifiReady{false};
 struct WifiNews {                                       // for the screen. Asking the C6 takes time, so loop() only reads this copy.
   bool up = false;
-  std::string name, chip;
+  std::string name, chip, chipNew;                      // chipNew: the version this program was made for
 };
 static std::mutex wifiNewsLock;
 static WifiNews wifiNow;
@@ -54,9 +54,9 @@ static void wifiEvent(arduino_event_id_t e, arduino_event_info_t info) {
 
 static nomad::WifiHal wifiHal() {
   nomad::WifiHal h;
-  h.startScan = [] {
+  h.startScan = [](bool listenOnly) {
     WiFi.scanDelete();
-    return WiFi.scanNetworks(true, true, false, 200) != WIFI_SCAN_FAILED;               // true: in the background
+    return WiFi.scanNetworks(true, true, listenOnly, listenOnly ? 120 : 200) != WIFI_SCAN_FAILED;      // first true: in the background
   };
   h.scanned = [](std::vector<nomad::WifiSeen> &v) {
     int n = WiFi.scanComplete();
@@ -126,6 +126,12 @@ static void wifiTask(void *) {
   hostedHasUpdate();                                    // reads the C6's version; it changes nothing on it
   uint32_t a = 0, b = 0, c = 0;
   hostedGetSlaveVersion(&a, &b, &c);
+  {
+    uint32_t x = 0, y = 0, z = 0;
+    hostedGetHostVersion(&x, &y, &z);
+    std::lock_guard<std::mutex> g(wifiNewsLock);
+    wifiNow.chipNew = std::to_string(x) + "." + std::to_string(y) + "." + std::to_string(z);
+  }
   if (a) {
     std::lock_guard<std::mutex> g(wifiNewsLock);
     wifiNow.chip = std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c);

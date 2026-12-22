@@ -75,6 +75,7 @@ static Clock wallClock;                                 // used by loop() only
 static std::atomic<uint32_t> atlasTime{0}, netTime{0};  // fresh answers for it
 static RadioConfig *radioCfg;
 #include "wifi_radio.h"
+#include "ble_radio.h"
 
 // ---------------------------------------------------------------- HTTPS with ATLAS's pinned key
 static std::string b64url(const uint8_t *d, size_t n) { uint8_t o[64]; size_t l = 0; mbedtls_base64_encode(o, sizeof o, &l, d, n); std::string s((char *)o, l); for (auto &c : s) if (c == '+') c = '-'; else if (c == '/') c = '_'; while (!s.empty() && s.back() == '=') s.pop_back(); return s; }
@@ -332,13 +333,15 @@ void setup() {
   loadRadio();
   wifi = app->wifi = new WifiManager(wifiHal());
   wifi->load(prefs.getString("wifi", "").c_str());
+  app->scan.hal = scanHal();
+  app->onChipUpdate = chipUpdate;
   loadBattery();
   app->onBatteryLow = wake;
   app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
   meshBegin();                                          // meshc connects when the radio's line comes up
-  GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
+  GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
 }
 
 // Internet time, asked for once Wi-Fi is up. It only counts when GPS and ATLAS have none (Clock).
@@ -355,6 +358,12 @@ static void wifiNews(uint32_t ms) {
     n = wifiNow;
   }
   app->st.wifiChip = n.chip;
+  app->st.wifiChipNew = n.chipNew;
+  if (chipPercent != app->st.chipUpdate) {
+    app->st.chipUpdate = chipPercent;
+    app->dirty = true;
+    idleAt = ms;                                        // the screen stays on while the chip is updated
+  }
   if (n.up != app->st.wifiUp || n.name != app->st.wifiName) {
     app->st.wifiUp = n.up;
     app->st.wifiName = n.name;
@@ -389,6 +398,7 @@ void loop() {
   app->st.timeFrom = wallClock.from();
   { static uint32_t minute = 0; if (app->now / 60 != minute) minute = app->now / 60, app->dirty = true; }       // the clock on the screen
   wifiNews(ms);
+  scanNews(app->scan, ms);
   while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
   meshPowerChanged();
   { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
@@ -405,7 +415,6 @@ void loop() {
     }
     if (ms - bat > 5000 && count) {
       bat = ms;
-      app->lit = screenOn;
       app->onBattery(int(sum / count * BAT_SCALE));
       sum = count = 0;
       if (ms - kept > 1800000) {
@@ -417,6 +426,7 @@ void loop() {
   static bool btn = false; bool bn = !digitalRead(BTN_ACTION); if (bn && !btn) { if (screenOn) app->action(); wake(); } btn = bn;
   int x = 0, y = 0; bool p = false; board_p4_touch_read(&x, &y, &p);
   if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
+  app->lit = screenOn;
   app->tick(); if (screenOn && (app->power.empty ? ms - idleAt > 10000 : !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u)) { screenOn = false; board_p4_backlight(false); saveMessages(); saveBattery(); }           // the map stays lit while navigating
   if (screenOn && app->dirty && ms - drawn > 60) { drawn = ms; uint16_t *fb = board_p4_get_framebuffer(); if (fb) { Gfx g(fb, 480, 800); app->draw(g); board_p4_flush_region(0, 0, 480, 800, fb); board_p4_present(); } } else delay(screenOn ? 5 : 40);
 }

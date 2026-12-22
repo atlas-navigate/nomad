@@ -24,7 +24,7 @@ struct WifiState {                                      // what the radio says r
   WifiEnd trouble = WifiEnd::OK;                        // why the last begin() failed, once that is known
 };
 struct WifiHal {
-  std::function<bool()> startScan;
+  std::function<bool(bool listenOnly)> startScan;       // listenOnly: send nothing, just wait for each network to announce itself
   std::function<int(std::vector<WifiSeen> &)> scanned;  // -1 still busy, -2 failed, 0 done
   std::function<void(const Net &)> begin;               // must forget the trouble of the join before it
   std::function<void()> leave;
@@ -251,7 +251,7 @@ class WifiManager {
     began_ = ms_;
     busy_ = true;
     if (job_.what == SCAN) {
-      if (!h.startScan()) {
+      if (!h.startScan(job_.who == SCANNER)) {
         finish(WifiEnd::FAILED);
       }
       return;
