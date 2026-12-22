@@ -40,6 +40,7 @@ export B
   for t in test_*.cpp; do
     libs=""
     [[ $t == test_seal.cpp ]] && libs="-lcrypto"
+    [[ $t == test_card.cpp ]] && libs="-pthread"
     echo "${t%.cpp} $t $libs"
   done
 } | xargs -P "$JOBS" -I{} bash -c 'build {}' 2> "$B/log/build.txt" || { cat "$B/log/build.txt"; echo "BUILD FAILED"; exit 1; }
@@ -75,6 +76,7 @@ for t in test_*.cpp; do
   case "$name" in
     test_router) args=("$B/r.nmr" 2000) ;;
     test_guide) args=("$B/r.nmr" ${GUIDE_TRIP:-38.9101 -77.0444 38.8899 -76.9905} 4) ;;
+    test_card) args=(routes "$B/nomad.img" 40 10) ;;
     *) args=() ;;
   esac
   throttle

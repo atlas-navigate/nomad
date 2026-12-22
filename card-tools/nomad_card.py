@@ -39,8 +39,9 @@ def main():
     with open(a.out, 'rb') as r:
         for name, path, o, n in ent:
             with open(path, 'rb') as f:
-                for at in {0, max(0, n // 2), max(0, n - PAGE)}:
-                    f.seek(at); r.seek(START + o + at)
-                    if f.read(PAGE)[:n - at] != r.read(PAGE)[:n - at]: sys.exit(f'{name} did not verify. Try another card')
+                r.seek(START + o); left = n
+                while left:                                              # every byte, not just a few places
+                    k = min(left, 8 << 20); left -= k
+                    if f.read(k) != r.read(k): sys.exit(f'{name} did not verify. Try another card')
     print('Card is ready')
 main()
