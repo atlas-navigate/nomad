@@ -1,4 +1,15 @@
-# To do later
+# What is left to do
+
+As of 22 December 2026. The software is finished and tested on a PC. What is left needs the hardware, an ATLAS, or a decision.
+
+## On the board
+
+Nothing has run on real hardware yet, so expect some fixes. **Use USB power, with the battery unplugged.**
+
+- [ ] Get a 32 GB microSD card marked A1 and write the map to it: [MAP_CARD.md](MAP_CARD.md).
+- [ ] First power-on, from step 1 of [BRINGUP.md](BRINGUP.md).
+- [ ] Add one part at a time: map card, GPS, compass, Heltec, then Wi-Fi and Bluetooth. Measure the wire to the Heltec before connecting it.
+- [ ] Measure speed, memory and power use, and fix what turns up.
 
 ## When ATLAS (the Jetson) is within reach
 
@@ -17,9 +28,13 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 - [ ] See whether ATLAS's map page (WebGL) runs on the GPU or in software. `atlas-nomad-view.service` has `PrivateDevices=yes`, which blocks the GPU: change that for the test.
 - [ ] Try a long press on a real ATLAS page.
 - [ ] Install through ATLAS's own installer, then check that it works with the internet unplugged.
-- [ ] Compare 200 city-to-city routes with ATLAS's own routing, and explain every difference over 10%. (Valhalla, a free router, could do this on the PC instead.)
+- [x] Compare city-to-city routes with another router. Done on the PC with Valhalla: [ROUTE_CHECK.md](ROUTE_CHECK.md).
+- [ ] If everything passes: decide whether the changes go into the Atlas Control repository. Until then they are the patch in `atlas/`.
 - [ ] If the targets are missed: show the numbers and ask. The fallback is NOMAD's own screens for Home, Ray, Messages and Alerts.
 
-## When the board is here
+## To decide
 
-Follow `docs/BRINGUP.md`.
+- [ ] A license for this repository. The list of radio settings comes from Meshtastic's GPL-3.0 files, which may limit the choice.
+- [ ] Whether to host the 28 GB map image. Without that, everybody builds it themselves.
+- [ ] The open battery questions in the build guide, before a battery is fitted.
+- [ ] Before selling: have a lawyer check the map data and Meshtastic licenses.

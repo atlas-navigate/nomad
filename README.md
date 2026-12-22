@@ -323,7 +323,7 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
 | `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |
 | `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 28 GB |
-| `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [to do later](docs/LATER.md) |
+| `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [what is left to do](docs/LATER.md) |
 | `atlas/` | Patch for Atlas Control: the link with NOMAD, and ATLAS's own screen on NOMAD |
 | `sim/` | Simulator and tests: `sim/run_all.sh region.osm.pbf [patched-atlas-folder]` |
 
