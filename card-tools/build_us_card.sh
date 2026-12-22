@@ -4,10 +4,11 @@
 #   card-tools/build_us_card.sh roads                 compile them into one road network (needs about 9 GB of free memory)
 #   card-tools/build_us_card.sh map [YYYYMMDD]        cut the lower 48 out of Protomaps' world map (about 20 GB to download)
 #   card-tools/build_us_card.sh pack                  join both into dist/nomad-us-map.img and check every byte
-#   card-tools/build_us_card.sh test                  the proofs on the finished image (1 to 2 hours)
+#   card-tools/build_us_card.sh test                  the proofs on the finished image (about half an hour)
 #   card-tools/build_us_card.sh dist                  checksum, contents list and license, next to the image
 #   card-tools/build_us_card.sh all                   everything above, one after another
 # Files being worked on live in work/, which git ignores.
+# Linux only. Needs: g++, zlib headers, Python 3, curl, systemd, and the pmtiles tool in work/pmtiles/ (github.com/protomaps/go-pmtiles).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -232,7 +233,7 @@ Roads and search stop at the US border. The drawn map shows a strip of Canada an
 | | |
 |---|---|
 | Image | `nomad-us-map.img`, {size:,} bytes ({size / 1e9:.1f} GB) |
-| Smallest card | {'32 GB, if it really holds ' + format(size, ',') + ' bytes' if size < 31e9 else '64 GB'}. Recommended: 64 GB, marked A1 or A2 |
+| Smallest card | {'32 GB' if size < 31e9 else '64 GB'}, marked A1 or A2 |
 | Junctions | {nodes:,} |
 | Road pieces, each direction | {roads:,} |
 | Places and streets in the search | {places:,} |

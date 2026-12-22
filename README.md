@@ -14,7 +14,7 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 <sub>All pictures are drawn by NOMAD's real screen code on a PC, with made-up people and networks. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
 - [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [Atlas](#atlas), [Scanner](#scanner), [calculator](#calculator), [settings](#settings)
-- [Set it up](#set-it-up)
+- [Deploy it: firmware, radio and map card](#deploy-it)
 - [What has been tested](#what-has-been-tested)
 - [What is in this folder](#what-is-in-this-folder)
 
@@ -114,33 +114,163 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 - **Battery:** charge and time left are estimates from the voltage. They get better after the battery has been used from full to nearly empty once.
 - **Reset** erases what NOMAD saved. It does not touch the mesh radio or the map card.
 
-## Set it up
+## Deploy it
 
-**First time? Follow [docs/BRINGUP.md](docs/BRINGUP.md).** It brings up one part at a time.
+This puts the software on a NOMAD, from nothing to a working map. You need:
 
-**Don't fit the battery yet: use USB power.** Open battery questions are listed under "Limits and open risks" in the build guide.
+| | |
+|---|---|
+| Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [schematic](hardware/NOMAD_schematic.pdf) |
+| Map card | A 32 GB microSD card marked A1, and a card reader. The map takes 28.1 GB. A larger card works too |
+| Cable | USB-C, one that carries data |
+| Computer | Windows, Mac or Linux for the firmware and the card. **Making the map image needs Linux** |
+| Programs | [Python 3](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads) and [balenaEtcher](https://etcher.balena.io) |
 
-### 1. Load the firmware
+> **Use USB power, and leave the battery unplugged.** It is not safe to fit yet.
+>
+> **Is this the first time this hardware is switched on?** Follow [docs/BRINGUP.md](docs/BRINGUP.md) instead. It has the same steps, with a measurement after each one that protects the parts.
 
-- Build and load: `cd firmware && pio run -t upload`, through the USB-C port marked USB TO UART.
-- Or load the ready-made file: `esptool --chip esp32p4 write_flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin`.
-- If the board has an older chip (revision 1.x), use `nomad_waveshare_p4_43_old_chip.bin`, or build with `pio run -e nomad_old_chip -t upload`. `esptool chip_id` shows the revision.
-
-### 2. Set up the Heltec V4
-
-Do this over its own USB-C, with the antenna on and no battery connected. Flash Meshtastic 2.7.20 or newer (`heltec-v4`) first.
+### Step 1: Get the files
 
 ```bash
-meshtastic --set lora.region US --set lora.tx_power 22
-meshtastic --set position.gps_mode NOT_PRESENT --set bluetooth.enabled false --set display.screen_on_secs 10
-meshtastic --set serial.enabled true --set serial.mode PROTO --set serial.baud BAUD_115200 --set serial.rxd 44 --set serial.txd 43
+git clone https://github.com/atlas-navigate/nomad.git
+cd nomad
+python3 -m pip install esptool meshtastic
 ```
 
-Keep `lora.tx_power` at 22. At full power the Heltec can draw 0.75 A, and the mesh switch is rated for 0.5 A.
+On Windows, type `py` where it says `python3`. If Linux refuses with "externally managed environment", run `python3 -m venv .venv && source .venv/bin/activate` first, and use that window for the rest.
 
-### 3. Write the map card
+### Step 2: Load the firmware
 
-You need a 64 GB microSD card marked A1 or A2, and [docs/MAP_CARD.md](docs/MAP_CARD.md). The image is 28 GB, too big for GitHub: make it with `card-tools/build_us_card.sh all`.
+1. Connect the Waveshare board through the USB-C port marked **USB TO UART**.
+2. Ask which chip it has:
+
+   ```bash
+   python3 -m esptool chip-id
+   ```
+
+3. Load the file for that chip revision. Everything NOMAD had saved is erased.
+
+   Revision **3.1 or newer**:
+
+   ```bash
+   python3 -m esptool --chip esp32p4 write-flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin
+   ```
+
+   Revision **1.x**:
+
+   ```bash
+   python3 -m esptool --chip esp32p4 write-flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43_old_chip.bin
+   ```
+
+4. NOMAD restarts and shows its home screen with "Insert the NOMAD card".
+
+| If | Then |
+|---|---|
+| No port or board is found | Hold the lower side button (BOOT) while you plug in USB, then let go. Try another cable |
+| "Permission denied" on Linux | `sudo usermod -aG dialout $USER`, then log out and in |
+| More than one port | Add `--port COM5` (Windows), `--port /dev/ttyUSB0` (Linux) or `--port /dev/cu.usbserial-…` (Mac) after `esptool` |
+| It restarts again and again | It is probably the file for the other chip revision |
+
+### Step 3: Set up the mesh radio
+
+**Screw the antenna on first.** Connect the Heltec V4 through its own USB-C port.
+
+1. Load Meshtastic 2.7.20 or newer for `heltec-v4` with the [Meshtastic web flasher](https://flasher.meshtastic.org).
+2. Send these settings. `US` must be the region you are in:
+
+   ```bash
+   meshtastic --set lora.region US --set lora.tx_power 22
+   meshtastic --set position.gps_mode NOT_PRESENT --set bluetooth.enabled false --set display.screen_on_secs 10
+   meshtastic --set serial.enabled true --set serial.mode PROTO --set serial.baud BAUD_115200 --set serial.rxd 44 --set serial.txd 43
+   ```
+
+3. Check them: `meshtastic --get lora.tx_power --get serial`
+
+**Never set `lora.tx_power` above 22.** At full power the Heltec can draw 0.75 A, and NOMAD's mesh switch is rated for 0.5 A.
+
+### Step 4: Get the map image
+
+The image, `nomad-us-map.img`, holds the roads, the place search and the drawn map of the lower 48 states and Washington, D.C. It is 28.1 GB, so it is not on GitHub. If somebody gave you the image, put it in a folder `dist` together with its `SHA256SUMS` and go on with step 5.
+
+To make it yourself you need Linux on an ordinary (x86-64) PC, about 150 GB of free disk and 9 GB of free memory. It downloads about 32 GB.
+
+1. Install what it needs (Ubuntu or Debian):
+
+   ```bash
+   sudo apt install g++ zlib1g-dev python3 curl
+   ```
+
+   On Fedora: `sudo dnf install gcc-c++ zlib-ng-compat-devel python3 curl`
+
+2. Get the map cutting tool:
+
+   ```bash
+   mkdir -p work/pmtiles
+   curl -L https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz | tar xz -C work/pmtiles
+   ```
+
+3. Make the image:
+
+   ```bash
+   card-tools/build_us_card.sh all
+   ```
+
+It downloads the newest data, builds the road network, cuts out the map, packs both, and then tests the result with 2,000 routes. On a small laptop, the building took about 50 minutes and the testing about 25, on top of the downloads. If it stops for any reason, run the same command again: it continues where it was. The result is in `dist/`: the image, its checksum, and `MAP_CONTENTS.md`, which says what is in it.
+
+### Step 5: Write the map card
+
+**This erases the card.**
+
+1. Check the image, in the folder `dist`:
+
+   | | |
+   |---|---|
+   | Linux | `sha256sum -c SHA256SUMS` |
+   | Mac | `shasum -a 256 -c SHA256SUMS` |
+   | Windows PowerShell | `Get-FileHash nomad-us-map.img`, and compare it with the line in `SHA256SUMS` |
+
+2. In balenaEtcher choose **Flash from file** and `nomad-us-map.img`, then **Select target** and your card, then **Flash!** Check the size of the target twice.
+3. Wait until Etcher has also checked the card.
+4. **Your computer now says the card is unreadable and offers to format it. Answer no.** The card has NOMAD's own format.
+
+More help, and a way without Etcher: [docs/MAP_CARD.md](docs/MAP_CARD.md).
+
+### Step 6: Start NOMAD
+
+1. Unplug USB. Put the card in NOMAD, then plug USB in again.
+2. To see what NOMAD finds, watch its serial port at 115200, for example with `python3 -m serial.tools.miniterm - 115200`. It should say:
+
+   ```
+   card:    ok
+   roads:   ok, 51700101 junctions, Lower 48 and DC
+   map:     ok
+   ```
+
+   Another build of the map has another number of junctions.
+3. Go outside until the bar at the top shows the GPS accuracy. The clock sets itself.
+4. Slide the mesh switch on. The bar shows **Mesh** in green.
+5. Open **Map**, tap **Where to?** and type a street near you.
+6. Open Settings, Mesh radio, and give your radio a name.
+
+NOMAD is ready: see [How to use it](#how-to-use-it).
+
+### Step 7: Connect an Atlas (optional)
+
+The Atlas needs NOMAD's patch first: [atlas/README.md](atlas/README.md). Then open the **ATLAS** tab on NOMAD and tap **Connect to Atlas**. This has not been tried on a real Atlas yet.
+
+### Updating later
+
+- **Firmware, keeping your settings:** load only the program, with [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html). The ready-to-load files erase the settings.
+
+  ```bash
+  git pull
+  cd firmware
+  pio run -e nomad -t upload            # chip revision 3.1 or newer
+  pio run -e nomad_old_chip -t upload   # chip revision 1.x
+  ```
+
+- **Map:** make a new image and write the card again. Your settings and messages are not on the card. To use newer data, first move the folders `work/osm` and `work/us` away, because finished steps are not repeated.
 
 ## What has been tested
 

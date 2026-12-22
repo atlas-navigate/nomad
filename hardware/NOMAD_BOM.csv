@@ -7,7 +7,7 @@ U3,"GPS, two bands","GNSS.store ELT0469 (u-blox DAN-F10N, L1 + L5, built-in ante
 W1,GPS cable,"GNSS.store ELT0002, 6-pin JST SH, 10 cm. The board doesn't include one",1,1.36,Listed price Dec 2026,https://gnss.store/products/elt0002
 U4,Compass,"Adafruit 4413, LSM303AGR compass and accelerometer",1,12.50,Listed price Dec 2026,https://www.adafruit.com/product/4413
 BT1,Battery,"LiPo 606090 3.7 V 4000 mAh, protected, 2-pin. Price guide only: buy one whose datasheet allows 2 A charging, with UL or IEC 62133 papers",1,7.90,Listed price Dec 2026,https://www.ebay.com/itm/116019938744
-SD1,Map card,64 GB microSD marked A1 or A2. The US map needs 28.1 GB,1,10.94,"Price of a 32 GB card, Dec 2026. The 64 GB price was not checked",
+SD1,Map card,32 GB A1 microSD,1,10.94,Listed price Dec 2026,https://www.ebay.com/itm/267749993260
 "S1, R1",Small parts,"SS12D00G3 slide switch (3 mm lever, 0.5 A), 4.7k resistor, MX1.25 lead, JST-PH 2.0 socket, 24 and 28 AWG wire",1,6.00,Estimate,
 Case,Filament,About 114 g PETG,1,3.00,Estimate,
 H1,Screws and inserts,"4x M3x18 socket cap screws and 4x M3x6x4 brass heat-set inserts, from the Preciva 360-piece M3 kit",1,,"Kit price not seen, not in total",https://www.amazon.com/dp/B0F9WDPG6S

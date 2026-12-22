@@ -20,7 +20,7 @@ Keep notes: the date, the step, and the serial lines. Only output from the real 
 
 Nothing is connected but USB. No card, no GPS, no Heltec, no battery.
 
-1. `pip install esptool`, then `esptool chip_id`. Note the chip revision.
+1. `pip install esptool`, then `esptool chip-id`. Note the chip revision.
 2. Load the matching file. This replaces what is on the board:
 
    | Revision | File |
@@ -28,7 +28,7 @@ Nothing is connected but USB. No card, no GPS, no Heltec, no battery.
    | 3.1 or newer | `firmware/ready-to-load/nomad_waveshare_p4_43.bin` |
    | 1.x | `firmware/ready-to-load/nomad_waveshare_p4_43_old_chip.bin` |
 
-       esptool --chip esp32p4 write_flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin
+       esptool --chip esp32p4 write-flash 0x0 firmware/ready-to-load/nomad_waveshare_p4_43.bin
 
 3. Open the monitor and press reset. Expect something like:
 

@@ -1,6 +1,6 @@
 # Writing the map card
 
-You need `dist/nomad-us-map.img` (28.1 GB), a microSD card and a card reader. Take a 64 GB card marked A1 or A2.
+You need `dist/nomad-us-map.img` (28.1 GB), a microSD card and a card reader. A **32 GB card marked A1** is enough, and a larger one works too. The image needs 28,089,217,024 bytes: a real 32 GB card holds 31 to 32 billion. If yours is smaller, Etcher says so before it writes. Very cheap cards sometimes hold less than they claim; the check after writing finds that.
 
 **Writing erases everything on the card.**
 
