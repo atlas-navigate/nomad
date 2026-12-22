@@ -49,6 +49,35 @@ class Gfx {
   int text(int x, int y, const char *s, const Font &f, Color c, int a = 32) {                          // y is the top of the line
     uint16_t k = c565(c); for (; *s; s++) { unsigned ch = (unsigned char)*s; if (ch < 32 || ch > 126) continue; auto &g = f.g[ch - 32]; for (int j = 0; j < g.h; j++) { int py = y + g.y + j; if (py < clip.y || py >= clip.y + clip.h) continue; for (int i = 0; i < g.w; i++) { int xx = x + g.x + i; if (xx < clip.x || xx >= clip.x + clip.w) continue; int v = px4(f, g, i, j); if (v) blend(xx, py, k, (v * a * 9) >> 7); } } x += g.adv; } return x;
   }
+  // The same font drawn k times as large, smoothed. For the clock on the home screen.
+  static int widthBig(const Font &f, const char *s, float k) { return int(width(f, s) * k); }
+  void textBig(int x, int y, const char *s, const Font &f, float k, Color c) {
+    uint16_t col = c565(c);
+    float left = x;
+    for (; *s; s++) {
+      unsigned ch = (unsigned char)*s;
+      if (ch < 32 || ch > 126) {
+        continue;
+      }
+      auto &g = f.g[ch - 32];
+      auto at = [&](int i, int j) { return i < 0 || j < 0 || i >= g.w || j >= g.h ? 0 : px4(f, g, i, j); };
+      int w = int((g.w + 1) * k), h = int((g.h + 1) * k), x0 = int(left + g.x * k), y0 = int(y + g.y * k);
+      for (int j = -1; j < h; j++) {
+        for (int i = -1; i < w; i++) {
+          int px = x0 + i, py = y0 + j;
+          if (!clip.has(px, py)) {
+            continue;
+          }
+          float u = (i + .5f) / k - .5f, v = (j + .5f) / k - .5f;
+          int a = floorf(u), b = floorf(v);
+          float fu = u - a, fv = v - b;
+          float m = (at(a, b) * (1 - fu) + at(a + 1, b) * fu) * (1 - fv) + (at(a, b + 1) * (1 - fu) + at(a + 1, b + 1) * fu) * fv;
+          blend(px, py, col, int(m * 32 / 15));
+        }
+      }
+      left += g.adv * k;
+    }
+  }
   int textFit(int x, int y, int maxW, const char *s, const Font &f, Color c) { char b[128]; snprintf_(b, s); if (width(f, b) > maxW) { int n = strlen(b); while (n > 1) { b[n - 1] = 0; n--; char t[132]; memcpy(t, b, n); memcpy(t + n, "...", 4); if (width(f, t) <= maxW) { memcpy(b, t, n + 4); break; } } } return text(x, y, b, f, c); }
   void textC(int cx, int y, const char *s, const Font &f, Color c) { text(cx - width(f, s) / 2, y, s, f, c); }
   void textOutline(int x, int y, const char *s, const Font &f, Color c, Color halo) { for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx || dy) text(x + dx, y + dy, s, f, halo, 22); text(x, y, s, f, c); }

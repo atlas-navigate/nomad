@@ -7,6 +7,7 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <esp_heap_caps.h>
+#include <esp_sntp.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -21,6 +22,7 @@
 #include "driver/uart.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp32-hal-hosted.h"
 #include "miniz.h"
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "sdmmc_cmd.h"
@@ -69,7 +71,10 @@ static Router router; static TileMap tiles; static MeshClient meshc; static App 
 static HardwareSerial GpsPort(1), MeshPort(2); static std::mutex linkLock; static AtlasLink *link_;
 struct ToMesh { uint32_t to; std::string d; }; static std::vector<ToMesh> outMesh; static std::vector<std::pair<uint32_t, std::string>> inMesh; static volatile int pairAsk = 0; static Status fromLink; static std::string linkToast; static bool linkNews = false;   // 1 pair, 2 forget
 static uint32_t idleAt = 0; static bool screenOn = true; 
-static uint32_t unixAt(uint32_t base, uint32_t ms) { return base ? base + ms / 1000 : 0; }
+static Clock wallClock;                                 // used by loop() only
+static std::atomic<uint32_t> atlasTime{0}, netTime{0};  // fresh answers for it
+static RadioConfig *radioCfg;
+#include "wifi_radio.h"
 
 // ---------------------------------------------------------------- HTTPS with ATLAS's pinned key
 static std::string b64url(const uint8_t *d, size_t n) { uint8_t o[64]; size_t l = 0; mbedtls_base64_encode(o, sizeof o, &l, d, n); std::string s((char *)o, l); for (auto &c : s) if (c == '+') c = '-'; else if (c == '/') c = '_'; while (!s.empty() && s.back() == '=') s.pop_back(); return s; }
@@ -86,6 +91,7 @@ static Http https(const std::string &ip, const char *method, const std::string &
     std::string q = std::string(method) + " " + path + " HTTP/1.1\r\nHost: " + ip + "\r\nConnection: close\r\n"; if (!bearer.empty()) q += "Authorization: Bearer " + bearer + "\r\n"; if (!body.empty()) q += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n"; else if (*method == 'P') q += "Content-Length: 0\r\n"; q += "\r\n" + body;
     size_t w = 0; while (w < q.size()) { int k = mbedtls_ssl_write(&ssl, (const uint8_t *)q.data() + w, q.size() - w); if (k <= 0) break; w += k; } if (w < q.size()) break;
     std::string a; uint8_t b[1024]; while (a.size() < 65536 && millis() - t0 < timeout + 5000) { int k = mbedtls_ssl_read(&ssl, b, sizeof b); if (k <= 0) break; a.append((char *)b, k); } size_t h = a.find("\r\n\r\n"); if (h == std::string::npos || a.size() < 12) break; r.status = atoi(a.c_str() + 9); r.body = a.substr(h + 4);
+    size_t dt = a.find("\r\nDate: "); if (!pin.empty() && dt != std::string::npos && dt < h) atlasTime = r.date = httpDate(a.c_str() + dt + 8);      // only the pinned ATLAS may set the clock
     if (a.substr(0, h).find("chunked") != std::string::npos) { std::string o; size_t p = 0; while (p < r.body.size()) { size_t n = strtoul(r.body.c_str() + p, nullptr, 16); p = r.body.find("\r\n", p); if (!n || p == std::string::npos) break; o += r.body.substr(p + 2, n); p += n + 4; } r.body = o; }
   } while (false);
   mbedtls_ssl_free(&ssl); mbedtls_ssl_config_free(&conf); mbedtls_net_free(&net); return r;
@@ -95,22 +101,39 @@ static bool aead(const std::string &k, const std::string &n, const std::string &
 // ---------------------------------------------------------------- ATLAS task (own core, may block)
 static AtlasHal hal() {
   AtlasHal h; h.ms = [] { return (uint32_t)millis(); }; h.linked = [] { return WiFi.status() == WL_CONNECTED; }; h.ssid = [] { return WiFi.status() == WL_CONNECTED ? std::string(WiFi.SSID().c_str()) : std::string(); };
-  h.scan = [] { std::vector<std::string> v; int n = WiFi.scanNetworks(false, false, false, 200); for (int i = 0; i < n; i++) v.push_back(WiFi.SSID(i).c_str()); WiFi.scanDelete(); return v; };
-  h.join = [](const Net &n, uint32_t ms) { WiFi.disconnect(); delay(100); WiFi.begin(n.ssid.c_str(), n.psk.empty() ? nullptr : n.psk.c_str()); uint32_t t = millis(); while (millis() - t < ms) { if (WiFi.status() == WL_CONNECTED) { MDNS.end(); MDNS.begin("nomad"); return true; } delay(100); } return false; };
+  h.scan = [] {
+    std::vector<WifiSeen> seen;
+    std::vector<std::string> names;
+    wifiWait(wifi->scan(WifiManager::ATLAS), 30000, &seen);
+    for (auto &n : seen) {
+      names.push_back(n.ssid);
+    }
+    return names;
+  };
+  h.join = [](const Net &n, uint32_t ms) { return wifiWait(wifi->join(WifiManager::ATLAS, n, ms), ms + 20000) == WifiEnd::OK; };
+  h.held = [] { return wifi->held(); };
   h.resolve = [](const std::string &host) { std::string s = host.substr(0, host.rfind(".local")); IPAddress ip = MDNS.queryHost(s.c_str(), 2000); return ip == IPAddress() ? std::string() : std::string(ip.toString().c_str()); };
   h.beacon = [](uint32_t ms) { WiFiUDP u; std::string r; if (!u.begin(5050)) return r; IPAddress bc = WiFi.localIP(); IPAddress m = WiFi.subnetMask(); for (int i = 0; i < 4; i++) bc[i] |= ~m[i]; u.beginPacket(bc, 5050); u.write((const uint8_t *)"ATLAS-DISCOVER", 14); u.endPacket(); uint32_t t = millis(); while (millis() - t < ms) { int n = u.parsePacket(); if (n > 0) { std::string b(n, 0); u.read((uint8_t *)&b[0], n); if (b[0] == '{') { r = b; break; } } delay(20); } u.stop(); return r; };
   h.https = https; h.aead = aead; h.random = [](uint8_t *p, size_t n) { esp_fill_random(p, n); }; h.mesh = [](uint32_t to, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); outMesh.push_back({to, d}); }; h.save = [](const std::string &s) { prefs.putString("atlas", s.c_str()); }; h.log = [](const std::string &s) { log_i("ATLAS: %s", s.c_str()); }; return h;
 }
 static void publish(const char *msg = "") { std::lock_guard<std::mutex> g(linkLock); Status &s = fromLink; linkNews = true; if (*msg) linkToast = msg; s.atlas = link_->state; s.atlasName = link_->name; s.atlasHost = link_->host; s.pairCode = link_->code; s.atlasWifi = WiFi.SSID().c_str(); }
 static Net atlasHotspot() {                                                  // factory hotspot: "atlas-xxxxxxxxx.local", password is the code in the name
-  int n = WiFi.scanNetworks(); Net best; for (int i = 0; i < n; i++) { std::string s = WiFi.SSID(i).c_str(); if (s.rfind("atlas-", 0) == 0 && s.size() > 12 && s.rfind(".local") == s.size() - 6) { best = {s, s.substr(6, s.size() - 12)}; break; } } WiFi.scanDelete(); return best;
+  std::vector<WifiSeen> seen;
+  wifiWait(wifi->scan(WifiManager::USER), 30000, &seen);
+  for (auto &n : seen) {
+    const std::string &s = n.ssid;
+    if (s.rfind("atlas-", 0) == 0 && s.size() > 12 && s.rfind(".local") == s.size() - 6) {
+      return {s, s.substr(6, s.size() - 12)};
+    }
+  }
+  return {};
 }
 static void linkTask(void *) {
-  AtlasLink link(hal()); link_ = &link; WiFi.setPins(18, 19, 14, 15, 16, 17, 54); WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(false); String saved = prefs.getString("atlas", ""); if (saved.length()) link.load(saved.c_str());
+  AtlasLink link(hal()); link_ = &link; while (!wifiReady) delay(50); String saved = prefs.getString("atlas", ""); if (saved.length()) link.load(saved.c_str());
   for (;;) {
     { std::lock_guard<std::mutex> g(linkLock); char b[12]; snprintf(b, 12, "!%08x", (unsigned)meshc.me); if (meshc.me) link.myNode = b; }
     std::vector<std::pair<uint32_t, std::string>> in; { std::lock_guard<std::mutex> g(linkLock); in.swap(inMesh); } for (auto &m : in) link.onMesh(m.first, m.second);
-    if (pairAsk == 1) { pairAsk = 0; Net n = atlasHotspot(); if (n.ssid.empty() || !link.ask(n, "NOMAD")) publish("Atlas not found. Turn on its hotspot"); else publish(); } else if (pairAsk == 2) { pairAsk = 0; link.forget(); WiFi.disconnect(); }
+    if (pairAsk == 1) { pairAsk = 0; wifi->followAtlas(); Net n = atlasHotspot(); if (n.ssid.empty() || !link.ask(n, "NOMAD")) publish("Atlas not found. Turn on its hotspot"); else publish(); } else if (pairAsk == 2) { pairAsk = 0; link.forget(); std::string on = WiFi.SSID().c_str(); if (!wifi->held() && !wifi->knows(on)) wifi->forget(on); }
     uint32_t wait; if (link.state == AtlasLink::WAIT_APPROVAL) { int r = link.pollApproval(); if (r < 0) publish("Atlas said no"); wait = 1500; } else wait = link.step(); publish();
     for (uint32_t t = millis(); millis() - t < wait && !pairAsk;) { { std::lock_guard<std::mutex> g(linkLock); if (!inMesh.empty()) break; } delay(50); }
   }
@@ -133,7 +156,65 @@ static bool motionRead(V3 &a, V3 &m) {
   uint8_t b[6]; if (!regR(accDev, 0x28 | 0x80, b, 6)) return false; auto s = [&](int i) { return float(int16_t(b[i] | b[i + 1] << 8)); }; a = {s(0) / 16384, s(2) / 16384, s(4) / 16384}; if (!regR(magDev, 0x68 | 0x80, b, 6)) return false; m = {s(0) * .15f, s(2) * .15f, s(4) * .15f}; return true;             // g and microtesla
 }
 
-static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; board_p4_set_brightness(200); app->dirty = true; } }
+static void lightScreen() { board_p4_set_brightness(std::max(5, app->set.brightness * 255 / 100)); }
+static void wake() { idleAt = millis(); if (!screenOn) { screenOn = true; lightScreen(); app->dirty = true; } }
+
+// ---------------------------------------------------------------- what the person chose
+static void loadChoices() {
+  Choices &c = app->set;
+  c.brightness = prefs.getUChar("bright", c.brightness);
+  c.screenSecs = prefs.getUShort("screenoff", c.screenSecs);
+  c.batteryMah = prefs.getUShort("mah", c.batteryMah);
+  c.openAtlas = prefs.getBool("openatlas", c.openAtlas);
+  c.zone = prefs.getUChar("zone", 0);
+  app->night = prefs.getBool("night", true);
+  app->st.hour24 = prefs.getBool("hour24", false);
+  setZone(c.zone);
+}
+static void saveChoices() {
+  const Choices &c = app->set;
+  prefs.putUChar("bright", c.brightness);
+  prefs.putUShort("screenoff", c.screenSecs);
+  prefs.putUShort("mah", c.batteryMah);
+  prefs.putBool("openatlas", c.openAtlas);
+  prefs.putUChar("zone", c.zone);
+  prefs.putBool("night", app->night);
+  prefs.putBool("hour24", app->st.hour24);
+  lightScreen();
+}
+// Only NOMAD's own things. The mesh radio keeps its settings, and the map card is never written.
+static void eraseEverything() {
+  wifi->forgetAll();
+  prefs.clear();
+  LittleFS.remove("/msgs");
+  LittleFS.remove("/msgs.new");
+  LittleFS.remove("/radio");
+  ESP.restart();                                        // lets go of the radio's wire on the way (meshLetGo)
+}
+
+// The radio's last known settings, without keys, for when its switch is off.
+static void saveRadio() {
+  static std::string last;
+  std::string now = radioCfg->lastKnown();
+  if (now == last) {
+    return;
+  }
+  File f = LittleFS.open("/radio.new", "w");
+  if (f && f.write((const uint8_t *)now.data(), now.size()) == now.size()) {
+    f.close();
+    LittleFS.rename("/radio.new", "/radio");
+    last = now;
+  }
+}
+static void loadRadio() {
+  File f = LittleFS.open("/radio", "r");
+  if (f && f.size() < 16384) {
+    std::string d(f.size(), 0);
+    if (f.read((uint8_t *)&d[0], d.size()) == (int)d.size()) {
+      radioCfg->loadLastKnown(d);
+    }
+  }
+}
 static void gpsSetup() { for (auto &f : {gpsUseL5(app->useL5), gpsMessages()}) GpsPort.write(f.data(), f.size()); }
 static uint32_t gpsBauds[] = {38400, 115200, 9600}; static int gpsTry = 0; static uint32_t gpsSince = 0;
 
@@ -215,6 +296,7 @@ static void meshPowerChanged() {
     return;
   }
   static bool first = true;
+  radioCfg->power(change > 0, millis());
   if (change > 0) {
     meshc.connect();
   } else {
@@ -230,31 +312,71 @@ static void meshPowerChanged() {
 void setup() {
   meshWire.setPin = meshTxPin;
   meshTxPin(false);                                     // before anything else
-  Serial.begin(115200); prefs.begin("nomad"); LittleFS.begin(true); board_p4_display_init(); board_p4_touch_init(); board_p4_set_brightness(200); pinMode(BTN_ACTION, INPUT_PULLUP); analogReadResolution(12); pinMode(AMP_EN, OUTPUT); digitalWrite(AMP_EN, LOW);  // no speaker: the board's amplifier stays off
+  Serial.begin(115200); prefs.begin("nomad"); LittleFS.begin(true); board_p4_display_init(); board_p4_touch_init(); pinMode(BTN_ACTION, INPUT_PULLUP); analogReadResolution(12); pinMode(AMP_EN, OUTPUT); digitalWrite(AMP_EN, LOW);  // no speaker: the board's amplifier stays off
   motionBegin();
-  bool card = sdBegin(); app = new App(router, tiles, meshc); app->ms = millis(); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; app->night = prefs.getBool("night", true); app->st.hour24 = prefs.getBool("hour24", false); setZone(prefs.getUChar("zone", 0));
+  bool card = sdBegin(); app = new App(router, tiles, meshc); app->ms = millis(); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; loadChoices(); lightScreen(); app->screen = App::HOME;
   if (!app->st.roadsOk) app->toast(card ? "Card has no road file" : "Insert the NOMAD card"); app->onTurn = [](const char *) { wake(); }; app->onAtlasPair = [](bool) { pairAsk = 1; }; app->onAtlasForget = [] { pairAsk = 2; };
   { Compass::Cal c; if (prefs.getBytes("compass", &c, sizeof c) == sizeof c) app->compass.load(&c, sizeof c); app->useL5 = prefs.getBool("l5", true); app->onL5 = [](bool on) { prefs.putBool("l5", on); gpsSetup(); }; }
-  meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();
+  meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN && !(m.to == BROADCAST && meshc.channelMuted[m.channel & 7])) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();
+  radioCfg = app->radio = new RadioConfig(meshc);
+  radioCfg->onKnown = saveRadio;
+  loadRadio();
+  wifi = app->wifi = new WifiManager(wifiHal());
+  wifi->load(prefs.getString("wifi", "").c_str());
+  app->onSettings = saveChoices;
+  app->onReset = eraseEverything;
   meshBegin();                                          // meshc connects when the radio's line comes up
-  GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
+  GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
+}
+
+// Internet time, asked for once Wi-Fi is up. It only counts when GPS and ATLAS have none (Clock).
+static void netTimeCame(struct timeval *tv) { netTime = tv->tv_sec; }
+static void wifiNews(uint32_t ms) {
+  static uint32_t looked = 0;
+  if (!wifiReady || ms - looked < 500) {
+    return;
+  }
+  looked = ms;
+  WifiNews n;
+  {
+    std::lock_guard<std::mutex> g(wifiNewsLock);
+    n = wifiNow;
+  }
+  app->st.wifiChip = n.chip;
+  if (n.up != app->st.wifiUp || n.name != app->st.wifiName) {
+    app->st.wifiUp = n.up;
+    app->st.wifiName = n.name;
+    app->dirty = true;
+  }
+  if (n.up && !esp_sntp_enabled()) {
+    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, "pool.ntp.org");
+    sntp_set_time_sync_notification_cb(netTimeCame);
+    esp_sntp_init();
+  }
 }
 
 void loop() {
-  static uint32_t base = 0, baseMs = 0, beat = 0, sync = 0, pos = 0, bat = 0, drawn = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
-  while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) base = nmea.fix.utc, baseMs = ms; app->onFix(nmea.fix); } }
+  static uint32_t timeAt = 0, beat = 0, sync = 0, pos = 0, bat = 0, drawn = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
+  while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) wallClock.set(GPS_TIME, nmea.fix.utc, ms), timeAt = ms; app->onFix(nmea.fix); } }
   if (!nmea.sentences && ms - gpsSince > 2500) { gpsTry = (gpsTry + 1) % 3; GpsPort.updateBaudRate(gpsBauds[gpsTry]); gpsSince = ms; }          // find the module's speed
-  { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - baseMs > 5000 && base) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
+  { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - timeAt > 5000 && timeAt) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
   { static uint32_t mot = 0; V3 a, m; if (motionOk && screenOn && ms - mot >= 50) { mot = ms; if (motionRead(a, m) && app->onMotion(a, m)) prefs.putBytes("compass", &app->compass.cal, sizeof app->compass.cal); } }
-  app->now = unixAt(base, ms - baseMs); while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
+  if (uint32_t t = atlasTime.exchange(0)) wallClock.set(ATLAS_TIME, t, ms);
+  if (uint32_t t = netTime.exchange(0)) wallClock.set(INTERNET_TIME, t, ms);
+  app->now = wallClock.now(ms);
+  app->st.timeFrom = wallClock.from();
+  { static uint32_t minute = 0; if (app->now / 60 != minute) minute = app->now / 60, app->dirty = true; }       // the clock on the screen
+  wifiNews(ms);
+  while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
   meshPowerChanged();
   { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
   { std::vector<ToMesh> o; { std::lock_guard<std::mutex> g(linkLock); o.swap(outMesh); } for (auto &m : o) meshc.sendPrivate(m.d, m.to); }
   if (!meshc.synced && ms - sync > 4000) { sync = ms; meshc.connect(); } if (meshc.synced && ms - beat > 240000) { beat = ms; meshc.heartbeat(); } app->st.radioOk = meshc.synced; if (nmea.fix.valid && ms - pos > 60000) { pos = ms; meshc.sharePosition(nmea.fix.lat, nmea.fix.lon, 0, nmea.fix.utc); }
-  if (ms - bat > 5000) { bat = ms; float v = analogReadMilliVolts(BAT_ADC) * BAT_SCALE * 1e-3f; int p = constrain(int((v - 3.35f) / (4.15f - 3.35f) * 100), 0, 100); if (abs(p - app->st.battery) > 1) app->st.battery = p, app->dirty = true; }
+  if (ms - bat > 5000) { bat = ms; float v = analogReadMilliVolts(BAT_ADC) * BAT_SCALE * 1e-3f; app->st.millivolts = int(v * 1000); int p = constrain(int((v - 3.35f) / (4.15f - 3.35f) * 100), 0, 100); if (abs(p - app->st.battery) > 1) app->st.battery = p, app->dirty = true; }
   static bool btn = false; bool bn = !digitalRead(BTN_ACTION); if (bn && !btn) { if (screenOn) app->action(); wake(); } btn = bn;
   int x = 0, y = 0; bool p = false; board_p4_touch_read(&x, &y, &p);
   if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
-  app->tick(); if (screenOn && !app->nav.active && ms - idleAt > 60000) { screenOn = false; board_p4_backlight(false); saveMessages(); }           // the map stays lit while navigating
+  app->tick(); if (screenOn && !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u) { screenOn = false; board_p4_backlight(false); saveMessages(); }           // the map stays lit while navigating
   if (screenOn && app->dirty && ms - drawn > 60) { drawn = ms; uint16_t *fb = board_p4_get_framebuffer(); if (fb) { Gfx g(fb, 480, 800); app->draw(g); board_p4_flush_region(0, 0, 480, 800, fb); board_p4_present(); } } else delay(screenOn ? 5 : 40);
 }

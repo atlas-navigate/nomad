@@ -1,0 +1,276 @@
+// Pictures of the home screen and every settings page, with a pretend radio and pretend Wi-Fi networks behind them.
+#pragma once
+#include "../firmware/core/app.h"
+namespace nomad {
+struct Pages {                                          // a friend of App, so it can open any page
+  App &a;
+  std::function<void(const char *)> shot;
+  Gfx &g;
+  RadioConfig *radio = nullptr;
+  std::function<void()> atEnd;                          // runs while the pretend radio and Wi-Fi are still there
+
+  // The first thing on this page that is too small for a finger, or nothing. Rows cut off by the edge of a list don't count.
+  std::string tooSmall() {
+    for (auto &h : a.hits_) {
+      Rect r = h.r;
+      bool cut = r.y == 96 || r.y + r.h == a.pageEnd_;
+      if (r.w < 48 || (r.h < 48 && !cut) || r.x + r.w < 48 || r.x > 432) {
+        char b[80];
+        snprintf(b, 80, "%d,%d size %d x %d", r.x, r.y, r.w, r.h);
+        return b;
+      }
+    }
+    return "";
+  }
+
+  static std::string frame(int field, const std::string &d) {
+    PbOut o;
+    o.s(field, d);
+    std::string f = "\x94\xc3";
+    f += char(o.b.size() >> 8);
+    f += char(o.b.size());
+    return f + o.b;
+  }
+  void tell(const std::string &d) { a.mesh.feed((const uint8_t *)d.data(), d.size(), a.now); }
+  void section(int slot, const std::string &body) {
+    PbOut o;
+    o.s(RADIO_SECTIONS[slot].num, body);
+    tell(frame(RADIO_SECTIONS[slot].kind == RS_CONFIG ? 5 : 9, o.b));
+  }
+  void readOut(int power) {
+    PbOut meta;
+    meta.s(1, "2.7.26.54e0d8d");
+    tell(frame(13, meta.b));
+    PbOut user, node;
+    user.s(2, "Nomad radio");
+    user.s(3, "NMD");
+    node.u(1, a.mesh.me);
+    node.s(2, user.b);
+    tell(frame(4, node.b));
+    for (int i = 0; i < RADIO_SECTION_COUNT; i++) {
+      std::string b;
+      auto put = [&](const char *n, int64_t v) { b = radioSet(b, *radioField(i, n), RadioValue::num(v)); };
+      std::string n = RADIO_SECTIONS[i].name;
+      if (n == "lora") {
+        put("use_preset", 1);
+        put("region", 1);
+        put("hop_limit", 3);
+        put("tx_enabled", 1);
+        put("tx_power", power);
+      } else if (n == "position") {
+        put("position_broadcast_secs", 900);
+        put("position_broadcast_smart_enabled", 1);
+        put("gps_mode", 2);
+      } else if (n == "display") {
+        put("screen_on_secs", 10);
+      } else if (n == "security") {
+        b = radioSet(b, *radioField(i, "public_key"), RadioValue::text(std::string(32, 'k')));
+        b = radioSet(b, *radioField(i, "private_key"), RadioValue::text(std::string(32, 'p')));
+        put("serial_enabled", 1);
+      } else if (n == "serial") {
+        put("enabled", 1);
+        put("rxd", 44);
+        put("txd", 43);
+        put("mode", 2);
+        put("baud", 11);
+      } else if (n == "mqtt") {
+        b = radioSet(b, *radioField(i, "address"), RadioValue::text("mqtt.meshtastic.org"));
+        b = radioSet(b, *radioField(i, "password"), RadioValue::text("secret"));
+      }
+      section(i, b);
+    }
+    for (int c = 0; c < 8; c++) {
+      std::string b;
+      PbOut idx;
+      idx.u(1, c);
+      b = c ? idx.b : "";
+      if (c < 2) {
+        b = radioSet(b, CH_FIELDS[CH_KEY], RadioValue::text(c ? std::string(32, 'q') : std::string(1, 1)));
+        b = radioSet(b, CH_FIELDS[CH_NAME], RadioValue::text(c ? "Hikers" : ""));
+        b = radioSet(b, CH_FIELDS[CH_ROLE], RadioValue::num(c ? 2 : 1));
+        b = radioSet(b, CH_FIELDS[CH_MODULE], RadioValue::text(radioSet("", IN_MODULE_PRECISION, RadioValue::num(c ? 32 : 13))));
+      }
+      tell(frame(10, b));
+    }
+    a.mesh.synced = true;
+    a.mesh.syncs++;
+    radio->tick(a.ms);
+  }
+  // One picture for every screenful of a long page.
+  void all(const std::string &name) {
+    a.scroll_ = 0;
+    int last = -1;
+    for (int i = 1; i < 12; i++) {
+      a.draw(g);
+      a.draw(g);
+      if (a.scroll_ == last) {
+        break;
+      }
+      last = a.scroll_;
+      shot((i == 1 ? name : name + "_" + std::to_string(i)).c_str());
+      a.scroll_ += 560;
+    }
+    a.scroll_ = 0;
+  }
+  void go(App::Screen s) {
+    a.trail_.clear();
+    a.screen = App::HOME;
+    a.open(App::SETTINGS);
+    a.open(s);
+  }
+  void run() {
+    RadioConfig r(a.mesh);
+    radio = a.radio = &r;
+    a.onSettings = [] {};
+    std::vector<WifiSeen> air(5);
+    const char *names[] = {"HomeNet", "CabinNet", "Coffee Shop Guest", "University-Secure", "A network with a very long name 32"};
+    int rssi[] = {-48, -66, -71, -73, -84};
+    WifiKind kinds[] = {WifiKind::PASSWORD, WifiKind::PASSWORD, WifiKind::OPEN, WifiKind::LOGIN, WifiKind::PASSWORD};
+    for (int i = 0; i < 5; i++) {
+      air[i].ssid = names[i];
+      air[i].rssi = rssi[i];
+      air[i].kind = kinds[i];
+    }
+    WifiState up;
+    WifiHal h;
+    h.startScan = [] { return true; };
+    h.scanned = [&](std::vector<WifiSeen> &v) {
+      v = air;
+      return 0;
+    };
+    h.begin = [&](const Net &n) {
+      up.joined = up.address = n.psk != "wrong-password";
+      up.ssid = n.ssid;
+      up.trouble = up.address ? WifiEnd::OK : WifiEnd::WRONG_PASSWORD;
+    };
+    h.leave = [&] { up = {}; };
+    h.state = [&] { return up; };
+    h.save = [](const std::string &) {};
+    WifiManager w(h);
+    a.wifi = &w;
+    auto settle = [&] {
+      for (int i = 0; i < 4; i++) {
+        w.poll(a.ms += 50);
+        a.tick();
+      }
+      a.st.wifiUp = up.address;
+      a.st.wifiName = up.ssid;
+    };
+    a.st.wifiChip = "2.12.11";
+    a.st.millivolts = 3920;
+    a.st.timeFrom = GPS_TIME;
+    a.toastOn_ = false;
+
+    a.screen = App::HOME;
+    shot("home");
+    int real = a.now;
+    a.now = 0;
+    shot("home_no_time");
+    a.now = real;
+    go(App::SETTINGS);
+    all("settings");
+    a.openWifi();
+    shot("wifi_looking");
+    settle();
+    all("wifi");
+    a.joinNet({"HomeNet", "home-pass-1"});
+    settle();
+    all("wifi_connected");
+    a.net_ = "HomeNet";
+    a.open(App::S_NETWORK);
+    shot("wifi_network");
+    a.joinNet({"CabinNet", "wrong-password"});
+    settle();
+    shot("wifi_wrong_password");
+    a.askPassword("CabinNet");
+    a.entry_.value = "My cabin, pass-22 with a very long passphrase in it";
+    shot("wifi_password_hidden");
+    a.entry_.shown = true;
+    a.entry_.error = "A Wi-Fi password has at least 8 characters.";
+    shot("wifi_password");
+    air.clear();
+    w.forgetAll();
+    go(App::SETTINGS);
+    a.openWifi();
+    settle();
+    shot("wifi_none");
+    go(App::S_ATLAS);
+    shot("atlas_settings");
+    a.forgetAtlas();
+    shot("confirm");
+    go(App::S_DISPLAY);
+    shot("display");
+    go(App::S_TIME);
+    shot("time");
+    go(App::S_BATTERY);
+    shot("battery");
+    go(App::S_ABOUT);
+    all("about");
+    a.open(App::S_LICENSES);
+    all("licenses");
+    go(App::S_RESET);
+    shot("reset");
+
+    go(App::S_RADIO);
+    shot("radio_off");
+    readOut(27);
+    all("radio_power_high");
+    a.screen = App::HOME;
+    shot("home_radio_power");
+    readOut(22);
+    go(App::S_RADIO);
+    all("radio");
+    int lora = radioSection("lora", RS_CONFIG);
+    a.pickField(lora, *radioField(lora, "region"), "Region", "Pick the country you are in. The law sets the radio frequencies. Every radio on your mesh must match.");
+    all("radio_region");
+    go(App::S_RADIO);
+    a.chan_ = 1;
+    a.open(App::S_CHANNEL);
+    all("channel");
+    a.showKey_ = true;
+    r.set(SLOT_CHANNEL + 1, CH_FIELDS[CH_NAME], RadioValue::text("Hunters"));
+    shot("channel_key");
+    a.open(App::S_QR);
+    shot("channel_qr");
+    r.cancel();
+    go(App::S_ADVANCED);
+    all("advanced");
+    for (int i = 0; i < RADIO_SECTION_COUNT; i++) {
+      a.section_ = i;
+      go(App::S_SECTION);
+      all(std::string("advanced_") + RADIO_SECTIONS[i].name);
+    }
+    a.section_ = lora;
+    a.editField(lora, *radioField(lora, "ignore_incoming"));
+    shot("advanced_typing");
+
+    // Saving, step by step.
+    go(App::S_RADIO);
+    r.set(SLOT_OWNER, OWNER_FIELDS[OWNER_SHORT], RadioValue::text("TEST"));
+    a.startSave();
+    auto step = [&](RadioConfig::Step s, const char *name) {
+      r.step = s;
+      shot(name);
+    };
+    step(RadioConfig::RESTARTING, "save_restarting");
+    r.overdue = true;
+    step(RadioConfig::RESTARTING, "save_not_back");
+    r.overdue = false;
+    step(RadioConfig::SAVED, "save_done");
+    r.diffs = {{SLOT_OWNER, &OWNER_FIELDS[OWNER_SHORT], RadioValue::text("TEST"), RadioValue::text("NMD")}, {lora, radioField(lora, "modem_preset"), RadioValue::num(6), RadioValue::num(0)}};
+    step(RadioConfig::DIFFERENT, "save_different");
+    r.why = "The radio went off. Nothing was changed.";
+    step(RadioConfig::FAILED, "save_failed");
+    r.step = RadioConfig::IDLE;
+    r.cancel();
+    if (atEnd) {
+      atEnd();
+    }
+    a.radio = nullptr;
+    a.wifi = nullptr;
+    a.mesh.onSettings = nullptr;
+    a.mesh.onAdmin = nullptr;
+    a.mesh.onRefused = nullptr;
+  }
+};
+}  // namespace nomad

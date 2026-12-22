@@ -226,7 +226,7 @@ constexpr const char *LOCK_WIRE = "Changing this would cut NOMAD off from the ra
 constexpr const char *LOCK_PINS = "Pin numbers are fixed by NOMAD's wiring. A wrong one would cut the radio off.";
 constexpr const char *LOCK_POWER = "The radio's own Wi-Fi and Bluetooth need extra current. Locked until that is measured on the real phone.";
 constexpr const char *LOCK_MANAGED = "Managed mode would lock NOMAD out of the radio's settings.";
-constexpr const char *LOCK_LAW = "Only allowed with a ham licence, or not at all.";
+constexpr const char *LOCK_LAW = "Only allowed with a ham license, or not at all.";
 constexpr const char *LOCK_GPS = "NOMAD gives the radio its position.";
 constexpr const char *LOCK_KEY = "This is the radio's identity. NOMAD never shows or changes it.";
 constexpr const char *LOCK_PUBLIC = "Made from the radio's private key.";
@@ -277,8 +277,11 @@ inline const char *fieldNote(int slot, const RadioField &f) {
     return nullptr;
   }
   std::string n = std::string(RADIO_SECTIONS[slot].name) + "." + f.name;
-  if (n == "device.role" || n == "power.is_power_saving") {
-    return "Can make the radio sleep, and then it stops answering NOMAD.";
+  if (n == "device.role") {
+    return "Tracker and sensor roles can make the radio sleep. It then stops answering NOMAD.";
+  }
+  if (n == "power.is_power_saving") {
+    return "On: the radio may sleep, and then it stops answering NOMAD.";
   }
   if (n == "lora.tx_enabled") {
     return "Off: this radio can't send anything.";
