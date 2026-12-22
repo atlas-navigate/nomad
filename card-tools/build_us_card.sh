@@ -85,7 +85,7 @@ roads() {
 }
 
 # Zooms 0 to 6 of the whole world, and 7 to 15 of the lower 48. Protomaps keeps a daily build for about a week.
-# The cutting tool cannot continue a broken download, so the big part comes in pieces and only a broken piece is repeated.
+# The cutting tool cannot continue a broken download. range_cache.py keeps what has arrived in work/us/map/parts, so a second try goes on.
 map_piece() {
   local name="$1" from="$2" to="$3"
   shift 3
@@ -131,7 +131,13 @@ cut_map() {
     die "work/us/map holds pieces from $(cat "$MAP/pieces.date"). Move them away first"
   fi
   echo "$day" > "$MAP/pieces.date"
-  SOURCE="https://build.protomaps.com/$day.pmtiles"
+  local port="${CACHE_PORT:-8765}"
+  python3 "$HERE/card-tools/range_cache.py" https://build.protomaps.com "$MAP/parts" "$port" &
+  CACHE_PID=$!
+  trap 'kill $CACHE_PID 2>/dev/null' EXIT
+  sleep 1
+  kill -0 $CACHE_PID 2>/dev/null || die "the download helper did not start. Is port $port in use? Set CACHE_PORT to another number"
+  SOURCE="http://127.0.0.1:$port/$day.pmtiles"
   local lower48="--region=$HERE/card-tools/lower48.geojson"
   local failed=0
   map_piece world 0 6 & local a=$!
@@ -141,10 +147,12 @@ cut_map() {
   wait $a || failed=1
   wait $b || failed=1
   [[ $failed == 0 ]] || die "part of the map did not download. Run this again to continue. A build older than a week is gone"
+  kill $CACHE_PID 2>/dev/null
   "$PMTILES" merge -q "$MAP"/{world,us-07-13,us-14,us-15}.pmtiles "$US/map.part" || die "the pieces could not be joined"
   "$PMTILES" verify "$US/map.part" || die "the joined map is damaged"
   mv "$US/map.part" "$US/map.pmtiles"
   echo "$day" > "$US/map.date"
+  rm -rf "$MAP/parts"                   # only now: the finished map has been checked
 }
 
 case "${1:-}" in
