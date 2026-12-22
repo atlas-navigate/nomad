@@ -1,6 +1,7 @@
 // nomadc - turns OpenStreetMap extracts into NOMAD's ROADS file.
 //   nomadc out.nmr region-name a.osm.pbf [b.osm.pbf ...]
 //   nomadc --synthetic N out.nmr            (hierarchical test network, about N nodes)
+// Temporary files go beside out.nmr and vanish when the program ends: about 40 GB for the lower 48.
 // All shortest-path preprocessing (a contraction hierarchy) happens here, on a PC or on ATLAS.
 #include <algorithm>
 #include <chrono>
@@ -14,7 +15,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "../firmware/core/roads_format.h"
+#include "big.h"
 #include "pbf.h"
+#include <malloc.h>
 using namespace nomad; using std::string; using std::string_view; using std::vector;
 
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -26,10 +29,10 @@ static double meters(LL a, LL b) {
   double my = (b.lat - a.lat) * 0.1113195, mx = (b.lon - a.lon) * 0.1113195 * cos((a.lat + b.lat) * 0.5e-6 * M_PI / 180);
   return std::sqrt(mx * mx + my * my);
 }
-struct Seg { uint32_t a, b; uint32_t geom; uint16_t npts; uint32_t name; uint32_t dm; uint8_t cls, flags; float kmhF, kmhB; int64_t way; };
+struct Seg { uint32_t a, b; uint32_t geom; uint16_t npts; uint32_t name; uint32_t dm; uint8_t cls, flags; float kmhF, kmhB; };
 struct PlaceIn { string key, label; int32_t lat, lon; uint8_t kind, rank; };
 
-static vector<LL> nodeLL; static vector<Seg> segs; static vector<uint8_t> geom; static vector<char> names{0}; static vector<PlaceIn> places;
+static Big<LL> nodeLL(MEMORY); static Big<Seg> segs(DISK); static Big<int64_t> segWay(DISK); static size_t firstCopy = 0; static Big<uint8_t> geom(DISK); static vector<char> names{0}; static vector<PlaceIn> places;
 static std::unordered_map<string, uint32_t> nameIdx{{"", 0}};
 static uint32_t internName(const string &s) {
   auto it = nameIdx.find(s); if (it != nameIdx.end()) return it->second;
@@ -88,10 +91,10 @@ static string wayName(const pbf::Tags &t, bool link) {
   if (n.empty()) return r; if (r.empty() || n == r) return n; return n + " (" + r + ")";
 }
 static void importOsm(const vector<string> &files) {
-  vector<int64_t> use; struct Restr { int64_t from, to, via; bool only; }; vector<Restr> restr; std::unordered_set<int64_t> seenRel;
+  BitSet ids, twice; struct Restr { int64_t from, to, via; bool only; }; vector<Restr> restr; std::unordered_set<int64_t> seenRel;
   for (auto &f : files) {
     pbf::Handler h;
-    h.way = [&](int64_t, const pbf::Tags &t, const vector<int64_t> &r) { Cls c; if (r.size() < 2 || !classify(t, c)) return; use.insert(use.end(), r.begin(), r.end()); use.push_back(r.front()); use.push_back(r.back()); };
+    h.way = [&](int64_t, const pbf::Tags &t, const vector<int64_t> &r) { Cls c; if (r.size() < 2 || !classify(t, c)) return; for (int64_t id : r) if (!ids.insert(id)) twice.insert(id); twice.insert(r.front()); twice.insert(r.back()); };
     h.relation = [&](int64_t id, const pbf::Tags &t, const vector<pbf::Member> &m) {
       if (t["type"] != "restriction" || !seenRel.insert(id).second) return; auto k = t["restriction"]; if (k.empty()) k = t["restriction:motorcar"];
       if (t["except"].find("motorcar") != string_view::npos) return; bool only = k.substr(0, 5) == "only_"; if (!only && k.substr(0, 3) != "no_") return;
@@ -100,10 +103,12 @@ static void importOsm(const vector<string> &files) {
     };
     pbf::read(f, h);
   }
-  std::sort(use.begin(), use.end()); vector<int64_t> ids; vector<uint32_t> junction;
-  for (size_t i = 0; i < use.size();) { size_t j = i; while (j < use.size() && use[j] == use[i]) j++; ids.push_back(use[i]); junction.push_back(j - i > 1); i = j; }
-  vector<int64_t>().swap(use); LOG("%zu road points, %zu turn restrictions", ids.size(), restr.size());
-  vector<LL> ll(ids.size(), {INT32_MAX, 0}); auto find = [&](int64_t id) -> int64_t { auto it = std::lower_bound(ids.begin(), ids.end(), id); return it != ids.end() && *it == id ? it - ids.begin() : -1; };
+  const size_t points = ids.count();
+  LOG("%zu road points, %zu turn restrictions", points, restr.size());
+  Big<LL> ll(DISK);
+  ll.resize(points);
+  for (LL &p : ll) p = {INT32_MAX, 0};
+  auto find = [&](int64_t id) { return ids.position(id); };
   struct Town { LL p; string name; int rank; }; vector<Town> towns; std::unordered_set<int64_t> seenPoi;
   auto addPoi = [&](const pbf::Tags &t, LL p) {
     auto n = t["name"]; if (n.empty()) return; uint8_t kind, rank = 5;
@@ -114,23 +119,28 @@ static void importOsm(const vector<string> &files) {
     places.push_back({normKey(n), string(n), p.lat, p.lon, kind, rank});
   };
   for (auto &f : files) { pbf::Handler h; h.node = [&](int64_t id, double la, double lo, const pbf::Tags &t) { LL p{(int32_t)lround(la * 1e6), (int32_t)lround(lo * 1e6)}; int64_t i = find(id); if (i >= 0) ll[i] = p; if (!t.kv.empty() && t.has("name") && seenPoi.insert(id).second) addPoi(t, p); }; pbf::read(f, h); }
-  vector<uint32_t> nid(ids.size(), NONE); std::unordered_set<int64_t> seenWay;
+  std::unordered_set<int64_t>().swap(seenPoi);
+  LOG("places read");
+  Big<uint32_t> nid(DISK);
+  nid.resize(points);
+  for (uint32_t &n : nid) n = NONE;
+  BitSet seenWay;
   std::unordered_map<string, vector<LL>> streets;
   auto nodeOf = [&](int64_t i) { if (nid[i] == NONE) { nid[i] = nodeLL.size(); nodeLL.push_back(ll[i]); } return nid[i]; };
   for (auto &f : files) {
     pbf::Handler h;
     h.way = [&](int64_t wid, const pbf::Tags &t, const vector<int64_t> &r) {
-      Cls c; if (r.size() < 2 || !classify(t, c) || !seenWay.insert(wid).second) return;
+      Cls c; if (r.size() < 2 || !classify(t, c) || !seenWay.insert(wid)) return;
       auto ow = t["oneway"]; bool round = t["junction"] == "roundabout" || t["junction"] == "circular"; int dir = 0;
       if (ow == "yes" || ow == "1" || ow == "true") dir = 1; else if (ow == "-1" || ow == "reverse") dir = -1; else if ((round || (c.cls == MOTORWAY)) && ow != "no") dir = 1;
       uint8_t fl = (round ? F_ROUND : 0) | (c.link ? F_LINK : 0) | (t["toll"] == "yes" ? F_TOLL : 0) | (dir ? F_ONEWAY : 0); string wn = wayName(t, c.link); uint32_t nm = internName(wn);
       vector<LL> pts; uint32_t a = NONE; double len = 0;
-      auto flush = [&](uint32_t b) { if (a != NONE && pts.size() > 1 && len > .05) { Seg s{}; s.a = a; s.b = b; s.geom = addGeom(pts, s.npts); s.name = nm; s.dm = std::min<double>(len * 10, 0xFFFFFF); s.cls = c.cls; s.flags = fl; s.kmhF = dir >= 0 ? c.kmh : 0; s.kmhB = dir <= 0 ? c.kmh : 0; s.way = wid; segs.push_back(s); } };
+      auto flush = [&](uint32_t b) { if (a != NONE && pts.size() > 1 && len > .05) { Seg s{}; s.a = a; s.b = b; s.geom = addGeom(pts, s.npts); s.name = nm; s.dm = std::min<double>(len * 10, 0xFFFFFF); s.cls = c.cls; s.flags = fl; s.kmhF = dir >= 0 ? c.kmh : 0; s.kmhB = dir <= 0 ? c.kmh : 0; segs.push_back(s); segWay.push_back(wid); } };
       for (size_t i = 0; i < r.size(); i++) {
         int64_t k = find(r[i]); if (k < 0 || ll[k].lat == INT32_MAX) { a = NONE; pts.clear(); len = 0; continue; }       // cut at the extract's edge
         LL p = ll[k]; if (!pts.empty()) len += meters(pts.back(), p); pts.push_back(p);
         if (a == NONE) { a = nodeOf(k); pts = {p}; len = 0; continue; }
-        if (junction[k] || i + 1 == r.size() || len > 1500000) { uint32_t b = nodeOf(k); flush(b); a = b; pts = {p}; len = 0; }
+        if (twice.test(r[i]) || i + 1 == r.size() || len > 1500000) { uint32_t b = nodeOf(k); flush(b); a = b; pts = {p}; len = 0; }
       }
       if (!t["name"].empty() && !c.link) { int64_t k = find(r[r.size() / 2]); if (k >= 0 && ll[k].lat != INT32_MAX) { auto &v = streets[string(t["name"])]; bool near = false; for (auto &q : v) near |= meters(q, ll[k]) < 4000; if (!near) v.push_back(ll[k]); } }
     };
@@ -140,25 +150,28 @@ static void importOsm(const vector<string> &files) {
   std::unordered_map<uint64_t, vector<uint32_t>> at;                                          // (way, node) -> segments
   auto key = [](int64_t w, uint32_t n) { return uint64_t(w) * 0x9E3779B97F4A7C15ull ^ n; };
   std::unordered_set<uint64_t> vias; for (auto &x : restr) { int64_t k = find(x.via); if (k >= 0 && nid[k] != NONE) vias.insert(nid[k]); }
-  std::unordered_map<uint32_t, vector<uint32_t>> inc; for (uint32_t i = 0; i < segs.size(); i++) for (uint32_t n : {segs[i].a, segs[i].b}) if (vias.count(n)) { at[key(segs[i].way, n)].push_back(i); inc[n].push_back(i); }
+  std::unordered_map<uint32_t, vector<uint32_t>> inc; for (uint32_t i = 0; i < segs.size(); i++) for (uint32_t n : {segs[i].a, segs[i].b}) if (vias.count(n)) { at[key(segWay[i], n)].push_back(i); inc[n].push_back(i); }
   std::map<std::pair<uint32_t, uint32_t>, std::pair<std::unordered_set<uint32_t>, std::unordered_set<uint32_t>>> rules;   // (from seg, via) -> banned, only
   for (auto &x : restr) { int64_t k = find(x.via); if (k < 0 || nid[k] == NONE) continue; uint32_t v = nid[k]; auto &F = at[key(x.from, v)], &O = at[key(x.to, v)]; if (F.size() != 1 || O.empty() || (O.size() > 1 && x.from != x.to)) continue; for (uint32_t o : O) { if (x.from != x.to && o == F[0]) continue; auto &u = rules[{F[0], v}]; (x.only ? u.second : u.first).insert(o); } }
-  size_t applied = 0, base = segs.size();
+  size_t applied = 0, base = firstCopy = segs.size();
   // Every rule gets its junction copy first, so chained restrictions see each other.
   std::map<std::pair<uint32_t, uint32_t>, uint32_t> copyOf;
   for (auto &[k, u] : rules) { auto [fs, v] = k; const Seg &f = segs[fs]; if (f.a == f.b || (f.b == v ? f.kmhF : f.kmhB) <= 0) continue; copyOf[k] = nodeLL.size(); LL vp = nodeLL[v]; nodeLL.push_back(vp); applied++; }
   auto headOf = [&](uint32_t s, uint32_t n) { auto it = copyOf.find({s, n}); return it == copyOf.end() ? n : it->second; };
-  const vector<Seg> orig = segs; auto oneWayCopy = [&](uint32_t s, bool fwd, uint32_t tail) { Seg g = orig[s]; if (fwd) { g.a = tail; g.b = headOf(s, g.b); g.kmhB = 0; } else { g.b = tail; g.a = headOf(s, g.a); g.kmhF = 0; } if ((fwd ? g.kmhF : g.kmhB) > 0) segs.push_back(g); };
+  std::unordered_map<uint32_t, Seg> orig; for (auto &[v, list] : inc) for (uint32_t i : list) orig.emplace(i, segs[i]);
+  auto oneWayCopy = [&](uint32_t s, bool fwd, uint32_t tail) { Seg g = orig.at(s); if (fwd) { g.a = tail; g.b = headOf(s, g.b); g.kmhB = 0; } else { g.b = tail; g.a = headOf(s, g.a); g.kmhF = 0; } if ((fwd ? g.kmhF : g.kmhB) > 0) segs.push_back(g); };
   for (auto &[k, v2] : copyOf) {
-    auto [fs, v] = k; const Seg &f = orig[fs]; bool fwd = f.b == v; oneWayCopy(fs, fwd, fwd ? f.a : f.b); (fwd ? segs[fs].kmhF : segs[fs].kmhB) = 0;     // the approach now ends at the copy
-    auto &u = rules[k]; for (uint32_t o : inc[v]) { if (u.first.count(o) || (!u.second.empty() && !u.second.count(o))) continue; const Seg &g = orig[o]; if (g.a == g.b) continue; oneWayCopy(o, g.a == v, v2); }
+    auto [fs, v] = k; const Seg &f = orig.at(fs); bool fwd = f.b == v; oneWayCopy(fs, fwd, fwd ? f.a : f.b); (fwd ? segs[fs].kmhF : segs[fs].kmhB) = 0;     // the approach now ends at the copy
+    auto &u = rules[k]; for (uint32_t o : inc[v]) { if (u.first.count(o) || (!u.second.empty() && !u.second.count(o))) continue; const Seg &g = orig.at(o); if (g.a == g.b) continue; oneWayCopy(o, g.a == v, v2); }
   }
   LOG("%zu junctions, %zu segments, %zu restricted approaches applied (+%zu segments)", nodeLL.size(), base, applied, segs.size() - base);
   std::unordered_map<int64_t, vector<int>> tg; auto cell = [](LL p) { return int64_t(std::floor(p.lat / 2e5)) * 100000 + int64_t(std::floor(p.lon / 2e5)); };
   for (int i = 0; i < (int)towns.size(); i++) if (towns[i].rank <= 2) tg[cell(towns[i].p)].push_back(i);
   auto townOf = [&](LL p) { double best = 25000; const string *n = nullptr; for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { auto it = tg.find(cell({p.lat + dy * 200000, p.lon + dx * 200000})); if (it != tg.end()) for (int i : it->second) { double d = meters(p, towns[i].p) * (towns[i].rank == 0 ? .5 : towns[i].rank == 1 ? .7 : 1); if (d < best) best = d, n = &towns[i].name; } } return n ? *n : string(); };
   for (auto &p : places) { if (p.kind != P_CITY) { string t = townOf({p.lat, p.lon}); if (!t.empty()) p.label += ", " + t; } }
+  segWay.release();
   for (auto &[n, v] : streets) for (LL p : v) { string t = townOf(p); places.push_back({normKey(n), t.empty() ? n : n + ", " + t, p.lat, p.lon, P_STREET, 4}); }
+  std::unordered_map<string, uint32_t>().swap(nameIdx);
 }
 static void synthetic(uint32_t target) {                                // 100 m streets, arterials every 1 km, highways every 20 km
   uint32_t n = std::max(50.0, std::sqrt((double)target)); std::mt19937 rng(7); LL o{38000000, -80000000}; nodeLL.resize(size_t(n) * n);
@@ -169,77 +182,147 @@ static void synthetic(uint32_t target) {                                // 100 m
 
 // ---------------------------------------------------------------- contraction hierarchy
 struct E { uint32_t to, w, via; };
-static vector<vector<E>> out, in; static vector<uint32_t> level, dist, stampv; static uint32_t stampNow = 0; static vector<uint8_t> dead;
+static LinkPool<E> out, in; static vector<uint32_t> level, dist, stampv; static uint32_t stampNow = 0; static vector<uint8_t> dead;
 typedef std::pair<uint32_t, uint32_t> QE;
-static void relaxEdge(vector<E> &v, uint32_t to, uint32_t w, uint32_t via) { for (auto &e : v) if (e.to == to) { if (w < e.w) e.w = w, e.via = via; return; } v.push_back({to, w, via}); }
+static void relaxEdge(LinkPool<E> &l, uint32_t from, uint32_t to, uint32_t w, uint32_t via) { for (auto &e : l[from]) if (e.to == to) { if (w < e.w) e.w = w, e.via = via; return; } l.add(from, {to, w, via}); }
 static int contract(uint32_t v, bool commit, int limit) {
   int added = 0; static vector<QE> heap; auto cmp = std::greater<QE>();
   uint32_t maxOut = 0; int live = 0; for (auto &e : out[v]) if (!dead[e.to]) { maxOut = std::max(maxOut, e.w); live++; } if (!live) return 0;
-  for (size_t ii = 0; ii < in[v].size(); ii++) {
-    E i = in[v][ii]; if (dead[i.to]) continue; uint32_t u = i.to; stampNow++; heap.clear(); heap.push_back({0, u}); dist[u] = 0; stampv[u] = stampNow; uint32_t bound = i.w + maxOut; int settled = 0;
+  for (size_t ii = 0; ii < in.size(v); ii++) {
+    E i = in.at(v, ii); if (dead[i.to]) continue; uint32_t u = i.to; if (!++stampNow) { std::fill(stampv.begin(), stampv.end(), 0); stampNow = 1; } heap.clear(); heap.push_back({0, u}); dist[u] = 0; stampv[u] = stampNow; uint32_t bound = i.w + maxOut; int settled = 0;
     while (!heap.empty() && settled < limit) { auto [d, x] = heap.front(); std::pop_heap(heap.begin(), heap.end(), cmp); heap.pop_back(); if (d > dist[x]) continue; if (d > bound) break; settled++; for (auto &e : out[x]) { if (dead[e.to] || e.to == v) continue; uint32_t nd = d + e.w; if (nd > bound) continue; if (stampv[e.to] != stampNow || nd < dist[e.to]) { stampv[e.to] = stampNow; dist[e.to] = nd; heap.push_back({nd, e.to}); std::push_heap(heap.begin(), heap.end(), cmp); } } }
-    for (size_t oi = 0; oi < out[v].size(); oi++) { E o = out[v][oi]; if (dead[o.to] || o.to == u) continue; uint32_t w = i.w + o.w; if (stampv[o.to] == stampNow && dist[o.to] <= w) continue; added++; if (commit) { relaxEdge(out[u], o.to, w, v); relaxEdge(in[o.to], u, w, v); } }
+    for (size_t oi = 0; oi < out.size(v); oi++) { E o = out.at(v, oi); if (dead[o.to] || o.to == u) continue; uint32_t w = i.w + o.w; if (stampv[o.to] == stampNow && dist[o.to] <= w) continue; added++; if (commit) { relaxEdge(out, u, o.to, w, v); relaxEdge(in, o.to, u, w, v); } }
   }
   return added;
 }
-template <class F> static void parallelScan(size_t n, F f) { for (size_t i = 0; i < n; i++) f(i); }
 struct SecW { FILE *f; uint64_t pos; Section put(const void *d, size_t sz, uint64_t n) { static const char z[PAGE] = {}; if (pos % PAGE) { size_t p = PAGE - pos % PAGE; fwrite(z, 1, p, f); pos += p; } Section s{pos, n}; if (sz && n) { if (fwrite(d, sz, n, f) != n) throw std::runtime_error("write failed"); } pos += sz * n; return s; } };
+
+static void writePlaces(Big<PlaceRec> &pr, Big<char> &pt) {
+  std::sort(places.begin(), places.end(), [](const PlaceIn &a, const PlaceIn &b) { return a.key != b.key ? a.key < b.key : a.rank < b.rank; });
+  for (auto &p : places) {
+    if (p.key.empty()) continue;
+    pr.push_back({(uint32_t)pt.size(), p.lat, p.lon, p.kind, p.rank, 0});
+    pt.append(p.key.c_str(), p.key.size() + 1);
+    pt.append(p.label.c_str(), p.label.size() + 1);
+  }
+  if (pt.size() > 0xFFFFFFFFu) throw std::runtime_error("too much place text");
+  vector<PlaceIn>().swap(places);
+  malloc_trim(0);  // hand the memory back before the hard part
+}
 
 static int run(const string &outPath, const string &region) {
   uint32_t N = nodeLL.size(); if (segs.empty()) { LOG("no roads found"); return 1; } if (geom.size() / 4 > 0xFFFFFFF0ull) { LOG("geometry too large"); return 1; }
   // Road order follows a Z-curve, so neighbours share SD pages.
   auto morton = [](LL p) { uint64_t x = (uint32_t(p.lon) + 0x80000000u) >> 8, y = (uint32_t(p.lat) + 0x80000000u) >> 8, r = 0; for (int i = 0; i < 24; i++) r |= ((x >> i) & 1) << (2 * i) | ((y >> i) & 1) << (2 * i + 1); return r; };
-  std::stable_sort(segs.begin(), segs.end(), [&](const Seg &a, const Seg &b) { return morton(nodeLL[a.a]) < morton(nodeLL[b.a]); });
-  { vector<uint8_t> g2; g2.reserve(geom.size()); std::unordered_map<uint32_t, uint32_t> moved; for (auto &s : segs) { auto [it, fresh] = moved.emplace(s.geom, uint32_t(g2.size() / 4)); if (fresh) { size_t b = size_t(s.geom) * 4, l = 8 + 4 * (s.npts - 1); g2.insert(g2.end(), geom.begin() + b, geom.begin() + b + l); } s.geom = it->second; } geom.swap(g2); }
-  vector<Road> R; auto ms = [](const Seg &s, float k) { return (uint32_t)std::max<double>(1, s.dm * 360.0 / k); };
-  for (auto &s : segs) for (int d = 0; d < 2; d++) { float k = d ? s.kmhB : s.kmhF; if (k <= 0) continue; Road r{}; r.tail = d ? s.b : s.a; r.head = d ? s.a : s.b; r.geom = s.geom; r.name = s.name; r.ms = ms(s, k); r.len_dm = s.dm; r.cls = s.cls; r.npts = s.npts; r.flags = s.flags | (d ? F_REV : 0); R.push_back(r); }
+  Big<PlaceRec> pr(DISK);
+  Big<char> pt(DISK);
+  writePlaces(pr, pt);
+  vector<std::pair<uint64_t, uint32_t>> bySpot(segs.size());
+  for (uint32_t i = 0; i < segs.size(); i++) bySpot[i] = {morton(nodeLL[segs[i].a]), i};
+  std::sort(bySpot.begin(), bySpot.end());
+  // Copies made for turn restrictions share the shape of the road they came from; every other shape is used once.
+  std::unordered_map<uint32_t, uint32_t> shared;
+  for (size_t i = firstCopy; i < segs.size(); i++) shared.emplace(segs[i].geom, NONE);
+  Big<uint8_t> shapes(DISK);
+  auto moveShape = [&](const Seg &s) {
+    auto it = shared.find(s.geom);
+    if (it != shared.end() && it->second != NONE) return it->second;
+    uint32_t to = shapes.size() / 4;
+    shapes.append(&geom[size_t(s.geom) * 4], 8 + 4 * (s.npts - 1));
+    if (it != shared.end()) it->second = to;
+    return to;
+  };
+  Big<Road> R(DISK); auto ms = [](const Seg &s, float k) { return (uint32_t)std::max<double>(1, s.dm * 360.0 / k); };
+  for (auto &[spot, i] : bySpot) {
+    Seg s = segs[i];
+    s.geom = moveShape(s);
+    for (int d = 0; d < 2; d++) { float k = d ? s.kmhB : s.kmhF; if (k <= 0) continue; Road r{}; r.tail = d ? s.b : s.a; r.head = d ? s.a : s.b; r.geom = s.geom; r.name = s.name; r.ms = ms(s, k); r.len_dm = s.dm; r.cls = s.cls; r.npts = s.npts; r.flags = s.flags | (d ? F_REV : 0); R.push_back(r); }
+  }
+  if (R.size() >= ORIG) { LOG("too many roads"); return 1; }
+  decltype(bySpot)().swap(bySpot);
+  segs.release();
+  geom.release();
+  LOG("%zu roads in card order", R.size());
   // Largest strongly connected part (iterative Tarjan); everything else is never used as a start or end.
   { vector<uint32_t> first(N + 1, 0), adj(R.size()); for (auto &r : R) first[r.tail + 1]++; std::partial_sum(first.begin(), first.end(), first.begin()); auto fill = first; for (auto &r : R) adj[fill[r.tail]++] = r.head;
     vector<uint32_t> idx(N, NONE), low(N), comp(N, NONE), st, cs, it(first.begin(), first.end() - 1); uint32_t c = 0, nc = 0; vector<uint32_t> size; vector<uint8_t> on(N, 0);
     for (uint32_t s = 0; s < N; s++) if (idx[s] == NONE) { cs.push_back(s); idx[s] = low[s] = c++; st.push_back(s); on[s] = 1; while (!cs.empty()) { uint32_t v = cs.back(); if (it[v] < first[v + 1]) { uint32_t w = adj[it[v]++]; if (idx[w] == NONE) { idx[w] = low[w] = c++; st.push_back(w); on[w] = 1; cs.push_back(w); } else if (on[w]) low[v] = std::min(low[v], idx[w]); } else { cs.pop_back(); if (!cs.empty()) low[cs.back()] = std::min(low[cs.back()], low[v]); if (low[v] == idx[v]) { size.push_back(0); while (true) { uint32_t w = st.back(); st.pop_back(); on[w] = 0; comp[w] = nc; size[nc]++; if (w == v) break; } nc++; } } } }
     uint32_t big = std::max_element(size.begin(), size.end()) - size.begin(); size_t isl = 0; for (auto &r : R) if (comp[r.tail] != big || comp[r.head] != big) r.flags |= F_ISLAND, isl++; LOG("main network %u of %u junctions; %zu cut-off roads", size[big], N, isl); }
   { vector<uint8_t> deg(N, 0), exits(N, 0); for (auto &r : R) { if (deg[r.tail] < 255) deg[r.tail]++; if (!(r.flags & F_ROUND)) exits[r.tail] = 1; } for (auto &r : R) { r.exits = deg[r.head]; if (exits[r.head]) r.flags |= F_EXIT; } }
-  out.assign(N, {}); in.assign(N, {}); for (uint32_t i = 0; i < R.size(); i++) if (R[i].tail != R[i].head) { relaxEdge(out[R[i].tail], R[i].head, R[i].ms, ORIG | i); relaxEdge(in[R[i].head], R[i].tail, R[i].ms, ORIG | i); }
+  {
+    vector<uint32_t> outRoom(N, 0), inRoom(N, 0);
+    for (auto &r : R) {
+      if (r.tail == r.head) continue;
+      outRoom[r.tail]++;
+      inRoom[r.head]++;
+    }
+    out.start(outRoom);
+    in.start(inRoom);
+  }
+  const size_t linksAtFirst = out.used() + in.used();
+  for (uint32_t i = 0; i < R.size(); i++) if (R[i].tail != R[i].head) { relaxEdge(out, R[i].tail, R[i].head, R[i].ms, ORIG | i); relaxEdge(in, R[i].head, R[i].tail, R[i].ms, ORIG | i); }
   dist.assign(N, 0); stampv.assign(N, 0); level.assign(N, 0); dead.assign(N, 0); vector<uint32_t> depth(N, 0), order; order.reserve(N);
   auto liveDeg = [&](uint32_t v) { int d = 0; for (auto &e : out[v]) d += !dead[e.to]; for (auto &e : in[v]) d += !dead[e.to]; return d; };
   auto prio = [&](uint32_t v) { int d = liveDeg(v), s = contract(v, false, 60); return int(4 * s - 2 * d + (int)depth[v] * 2) + 1000000; };
   typedef std::pair<uint32_t, uint32_t> PV; std::priority_queue<PV, vector<PV>, std::greater<PV>> pq; for (uint32_t v = 0; v < N; v++) pq.push({(uint32_t)prio(v), v}); LOG("contracting %u junctions, %zu roads", N, R.size());
-  struct Final { uint32_t node; vector<E> up, down; }; vector<vector<E>> up(N), down(N); size_t shortcuts = 0;
+  Big<E> kept(DISK);         // links of finished junctions, in the order they were finished
+  vector<NodeRec> keptAt(N);  // where each junction's links start, then how many go up and how many come down
+  size_t shortcuts = 0;
   while (!pq.empty()) {
     auto [p, v] = pq.top(); pq.pop(); if (dead[v]) continue; uint32_t np = prio(v); if (!pq.empty() && np > pq.top().first) { pq.push({np, v}); continue; }
     shortcuts += contract(v, true, 400); dead[v] = 1; level[v] = order.size(); order.push_back(v);
-    for (auto &e : out[v]) if (!dead[e.to]) { up[v].push_back(e); depth[e.to] = std::max(depth[e.to], depth[v] + 1); auto &x = in[e.to]; for (size_t i = 0; i < x.size(); i++) if (x[i].to == v) { x[i] = x.back(); x.pop_back(); break; } }
-    for (auto &e : in[v]) if (!dead[e.to]) { down[v].push_back(e); depth[e.to] = std::max(depth[e.to], depth[v] + 1); auto &x = out[e.to]; for (size_t i = 0; i < x.size(); i++) if (x[i].to == v) { x[i] = x.back(); x.pop_back(); break; } }
-    vector<E>().swap(out[v]); vector<E>().swap(in[v]); if (order.size() % 500000 == 0) LOG("  %zu done", order.size());
+    if (kept.size() + out.size(v) + in.size(v) > 0xFFFFFFFFu) { LOG("too many links"); return 1; }
+    keptAt[v] = {uint32_t(kept.size()), uint16_t(out.size(v)), uint16_t(in.size(v))};
+    // Finished junctions were already taken out of their neighbours' lists, so every link here leads to a live one.
+    for (auto &e : out[v]) {
+      kept.push_back(e);
+      depth[e.to] = std::max(depth[e.to], depth[v] + 1);
+      in.removeTo(e.to, v);
+    }
+    for (auto &e : in[v]) {
+      kept.push_back(e);
+      depth[e.to] = std::max(depth[e.to], depth[v] + 1);
+      out.removeTo(e.to, v);
+    }
+    out.drop(v);
+    in.drop(v);
+    if (order.size() % 500000 == 0) LOG("  %zu done", order.size());
   }
-  LOG("%zu shortcuts tried", shortcuts);
+  LOG("%zu shortcuts tried; link memory grew from %zu to %zu entries", shortcuts, linksAtFirst, out.used() + in.used());
+  out.release();
+  in.release();
+  auto links = [&](uint32_t v) { return LinkPool<E>::List{kept.data() + keptAt[v].first, kept.data() + keptAt[v].first + keptAt[v].up + keptAt[v].down}; };
   // Node order on the card: the top of the hierarchy first, then subtrees together, so a search touches few pages.
-  vector<uint32_t> parent(N, NONE), newId(N, NONE); for (uint32_t v = 0; v < N; v++) for (auto *l : {&up[v], &down[v]}) for (auto &e : *l) if (parent[v] == NONE || level[e.to] < level[parent[v]]) parent[v] = e.to;
+  vector<uint32_t> parent(N, NONE), newId(N, NONE); for (uint32_t v : order) for (auto &e : links(v)) if (parent[v] == NONE || level[e.to] < level[parent[v]]) parent[v] = e.to;
   { vector<uint32_t> kidsFirst(N + 1, 0), kids(N); for (uint32_t v = 0; v < N; v++) if (parent[v] != NONE) kidsFirst[parent[v] + 1]++; std::partial_sum(kidsFirst.begin(), kidsFirst.end(), kidsFirst.begin()); auto fl = kidsFirst; for (uint32_t i = N; i-- > 0;) { uint32_t v = order[i]; if (parent[v] != NONE) kids[fl[parent[v]]++] = v; }
     uint32_t c = 0, top = std::min<uint32_t>(N, std::max<uint32_t>(1024, N / 200)); for (uint32_t i = 0; i < top; i++) newId[order[N - 1 - i]] = c++;
     vector<uint32_t> st; for (uint32_t i = N; i-- > 0;) { uint32_t r = order[i]; if (parent[r] != NONE) continue; st.push_back(r); while (!st.empty()) { uint32_t v = st.back(); st.pop_back(); if (newId[v] == NONE) newId[v] = c++; for (uint32_t k = kidsFirst[v + 1]; k-- > kidsFirst[v];) st.push_back(kids[k]); } } }
   vector<uint32_t> old(N); for (uint32_t v = 0; v < N; v++) old[newId[v]] = v;
-  vector<NodeRec> idx(N + 1); vector<Arc> arcs; uint32_t maxDeg = 0;
-  for (uint32_t i = 0; i < N; i++) { uint32_t v = old[i]; if (up[v].size() > 65535 || down[v].size() > 65535) return 1; idx[i] = {(uint32_t)arcs.size(), (uint16_t)up[v].size(), (uint16_t)down[v].size()}; maxDeg = std::max<uint32_t>(maxDeg, up[v].size() + down[v].size()); for (auto *l : {&up[v], &down[v]}) for (auto &e : *l) arcs.push_back({newId[e.to], e.w, e.via & ORIG ? e.via : newId[e.via]}); }
+  vector<NodeRec> idx(N + 1); Big<Arc> arcs(DISK); uint32_t maxDeg = 0;
+  for (uint32_t i = 0; i < N; i++) { uint32_t v = old[i]; idx[i] = {(uint32_t)arcs.size(), keptAt[v].up, keptAt[v].down}; maxDeg = std::max<uint32_t>(maxDeg, keptAt[v].up + keptAt[v].down); for (auto &e : links(v)) arcs.push_back({newId[e.to], e.w, e.via & ORIG ? e.via : newId[e.via]}); }
   idx[N] = {(uint32_t)arcs.size(), 0, 0}; for (auto &r : R) r.tail = newId[r.tail], r.head = newId[r.head];
   LOG("%zu arcs on the card, largest junction %u", arcs.size(), maxDeg);
   // Snap grid
   Header H{}; H.magic = ROADS_MAGIC; H.version = 1; H.nodes = N; H.roads = R.size(); auto fdiv = [](int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }; const int C = 1000000 / CELLS_PER_DEG;
   int32_t a0 = INT32_MAX, a1 = INT32_MIN, o0 = INT32_MAX, o1 = INT32_MIN; for (auto &p : nodeLL) { a0 = std::min(a0, p.lat); a1 = std::max(a1, p.lat); o0 = std::min(o0, p.lon); o1 = std::max(o1, p.lon); }
-  H.lat0 = fdiv(a0, C) - 1; H.lon0 = fdiv(o0, C) - 1; H.rows = fdiv(a1, C) + 2 - H.lat0; H.cols = fdiv(o1, C) + 2 - H.lon0; vector<std::pair<uint32_t, uint32_t>> cr;
-  for (uint32_t i = 0; i < R.size(); i++) { if (R[i].flags & F_ISLAND) continue; const uint8_t *g = &geom[size_t(R[i].geom) * 4]; LL p; memcpy(&p, g, 8); const int16_t *d = (const int16_t *)(g + 8); uint32_t last = NONE; vector<uint32_t> mine;
+  H.lat0 = fdiv(a0, C) - 1; H.lon0 = fdiv(o0, C) - 1; H.rows = fdiv(a1, C) + 2 - H.lat0; H.cols = fdiv(o1, C) + 2 - H.lon0; struct CellRoad { uint32_t cell, road; }; Big<CellRoad> cr(DISK);
+  for (uint32_t i = 0; i < R.size(); i++) { if (R[i].flags & F_ISLAND) continue; const uint8_t *g = &shapes[size_t(R[i].geom) * 4]; LL p; memcpy(&p, g, 8); const int16_t *d = (const int16_t *)(g + 8); uint32_t last = NONE; vector<uint32_t> mine;
     auto touch = [&](LL q) { int32_t y = std::clamp<int32_t>(fdiv(q.lat, C) - H.lat0, 0, H.rows - 1), x = std::clamp<int32_t>(fdiv(q.lon, C) - H.lon0, 0, H.cols - 1); uint32_t c = y * H.cols + x; if (c != last) { last = c; if (std::find(mine.begin(), mine.end(), c) == mine.end()) mine.push_back(c); } }; touch(p);
     for (int k = 1; k < R[i].npts; k++) { LL q{p.lat + *d, p.lon + d[1]}; d += 2; int s = std::max(std::abs(q.lat - p.lat), std::abs(q.lon - p.lon)) / (C / 4) + 1; for (int j = 1; j <= s; j++) touch({p.lat + (q.lat - p.lat) * j / s, p.lon + (q.lon - p.lon) * j / s}); p = q; } for (uint32_t c : mine) cr.push_back({c, i}); }
-  std::sort(cr.begin(), cr.end()); vector<uint32_t> grid(size_t(H.rows) * H.cols + 1, 0), cell(cr.size()); for (size_t i = 0; i < cr.size(); i++) grid[cr[i].first + 1]++, cell[i] = cr[i].second; std::partial_sum(grid.begin(), grid.end(), grid.begin());
-  std::sort(places.begin(), places.end(), [](const PlaceIn &a, const PlaceIn &b) { return a.key != b.key ? a.key < b.key : a.rank < b.rank; }); vector<PlaceRec> pr; vector<char> pt; for (auto &p : places) { if (p.key.empty()) continue; pr.push_back({(uint32_t)pt.size(), p.lat, p.lon, p.kind, p.rank, 0}); pt.insert(pt.end(), p.key.c_str(), p.key.c_str() + p.key.size() + 1); pt.insert(pt.end(), p.label.c_str(), p.label.c_str() + p.label.size() + 1); }
+  std::sort(cr.begin(), cr.end(), [](const CellRoad &a, const CellRoad &b) { return a.cell != b.cell ? a.cell < b.cell : a.road < b.road; }); vector<uint32_t> grid(size_t(H.rows) * H.cols + 1, 0), cell(cr.size()); for (size_t i = 0; i < cr.size(); i++) grid[cr[i].cell + 1]++, cell[i] = cr[i].road; std::partial_sum(grid.begin(), grid.end(), grid.begin());
   FILE *f = fopen(outPath.c_str(), "wb"); if (!f) { LOG("cannot write %s", outPath.c_str()); return 1; } SecW w{f, sizeof H}; fwrite(&H, sizeof H, 1, f);
-  H.index = w.put(idx.data(), 8, idx.size()); H.arcs = w.put(arcs.data(), 12, arcs.size()); H.road = w.put(R.data(), sizeof(Road), R.size()); H.geom = w.put(geom.data(), 1, geom.size()); H.names = w.put(names.data(), 1, names.size()); H.grid = w.put(grid.data(), 4, grid.size()); H.cellRoads = w.put(cell.data(), 4, cell.size()); H.places = w.put(pr.data(), 16, pr.size()); H.placeText = w.put(pt.data(), 1, pt.size());
+  H.index = w.put(idx.data(), 8, idx.size()); H.arcs = w.put(arcs.data(), 12, arcs.size()); H.road = w.put(R.data(), sizeof(Road), R.size()); H.geom = w.put(shapes.data(), 1, shapes.size()); H.names = w.put(names.data(), 1, names.size()); H.grid = w.put(grid.data(), 4, grid.size()); H.cellRoads = w.put(cell.data(), 4, cell.size()); H.places = w.put(pr.data(), 16, pr.size()); H.placeText = w.put(pt.data(), 1, pt.size());
   time_t t = time(nullptr); strftime(H.built, sizeof H.built, "%Y-%m-%d", gmtime(&t)); snprintf(H.region, sizeof H.region, "%s", region.c_str()); fseek(f, 0, SEEK_SET); fwrite(&H, sizeof H, 1, f); if (fclose(f)) return 1;
   LOG("wrote %s: %.1f MB, %u junctions, %u roads, %zu places; %.1f bytes per junction", outPath.c_str(), w.pos / 1e6, N, H.roads, pr.size(), double(w.pos) / N); return 0;
 }
+static string folderOf(const string &path) {
+  size_t slash = path.rfind('/');
+  return slash == string::npos ? "." : path.substr(0, slash + 1);
+}
 int main(int c, char **v) {
   try {
-    if (c == 4 && string(v[1]) == "--synthetic") { synthetic(atol(v[2])); return run(v[3], "synthetic"); }
+    if (c >= 4) bigDir = folderOf(string(v[1]) == "--synthetic" ? v[3] : v[1]);
+    if (c == 4 && string(v[1]) == "--synthetic") { synthetic(atol(v[2])); firstCopy = segs.size(); return run(v[3], "synthetic"); }
     if (c < 4) { fprintf(stderr, "usage: nomadc out.nmr region a.osm.pbf [...]\n       nomadc --synthetic N out.nmr\n"); return 2; }
     importOsm(vector<string>(v + 3, v + c)); return run(v[1], v[2]);
   } catch (std::exception &e) { fprintf(stderr, "error: %s\n", e.what()); return 1; }

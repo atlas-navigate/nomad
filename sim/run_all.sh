@@ -44,7 +44,7 @@ export B
 } | xargs -P "$JOBS" -I{} bash -c 'build {}' 2> "$B/log/build.txt" || { cat "$B/log/build.txt"; echo "BUILD FAILED"; exit 1; }
 
 # ---- the small test card. It depends only on the extract and the card tools, so it is kept between runs.
-CARD_KEY="$(cat "$OSM" ../card-tools/{nomadc.cpp,pbf.h,demo_tiles.py,nomad_card.py} ../firmware/core/roads_format.h | sha256sum)"
+CARD_KEY="$(cat "$OSM" ../card-tools/{nomadc.cpp,big.h,pbf.h,demo_tiles.py,nomad_card.py} ../firmware/core/roads_format.h | sha256sum)"
 if [[ "$(cat "$B/card.key" 2>/dev/null)" != "$CARD_KEY" ]]; then
   "$B/nomadc" "$B/r.nmr" test "$OSM" & roads=$!
   "$PYTHON" ../card-tools/demo_tiles.py "$OSM" "$B/m.pmtiles" & map=$!
