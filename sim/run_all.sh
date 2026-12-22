@@ -1,8 +1,103 @@
-#!/bin/sh
-# Builds and runs every test on a PC (Linux). Needs g++, zlib, OpenSSL headers, python3 with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic
-#   ./run_all.sh region.osm.pbf [patched-atlas-control-folder]
-set -e; cd "$(dirname "$0")"; B=${TMPDIR:-/tmp}/nomad-test; mkdir -p "$B/shots"; F="-O2 -std=c++17 -Wno-format-truncation"
-g++ $F ../card-tools/nomadc.cpp -lz -o "$B/nomadc"; g++ $F test_router.cpp -o "$B/test_router"; g++ $F test_guide.cpp -o "$B/test_guide"; g++ $F mesh_echo.cpp -o "$B/mesh_echo"; g++ $F test_compass.cpp -o "$B/test_compass"; g++ $F test_radio_line.cpp -o "$B/test_radio_line"; g++ $F test_seal.cpp -lcrypto -o "$B/test_seal"; g++ $F link_host.cpp -lcrypto -o "$B/link_host"; g++ $F sim.cpp -lz -o "$B/sim"
-"$B/nomadc" "$B/r.nmr" test "$1"; python3 ../card-tools/demo_tiles.py "$1" "$B/m.pmtiles"; python3 ../card-tools/nomad_card.py --roads "$B/r.nmr" --map "$B/m.pmtiles" --out "$B/nomad.img"
-"$B/test_radio_line"; "$B/test_seal"; "$B/test_compass"; "$B/test_router" "$B/r.nmr" 1000; python3 test_mesh.py "$B/mesh_echo"; "$B/sim" "$B/nomad.img" "$B/shots"
-[ -z "$2" ] || ATLAS_REPO="$2" python3 test_link.py "$B/link_host"
+#!/usr/bin/env bash
+# Builds and runs every test on a PC (Linux). Independent tests run at the same time.
+#   sim/run_all.sh region.osm.pbf [patched-atlas-control-folder]
+# Needs g++, zlib, OpenSSL headers, and Python with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic
+# PYTHON and ATLAS_PYTHON choose the Python programs. ATLAS_PYTHON needs ATLAS's own requirements, plus pynacl and cryptography.
+# Results stay in work/test (NOMAD_TEST_DIR), and the screen pictures in work/test/shots.
+set -uo pipefail
+
+[[ -f "${1:-}" ]] || { sed -n '3,6p' "$0"; exit 2; }
+OSM="$(realpath "$1")"
+ATLAS="${2:+$(realpath "$2")}"
+cd "$(dirname "$0")"
+ROOT="$(realpath ..)"
+B="${NOMAD_TEST_DIR:-$ROOT/work/test}"
+[[ -z "${PYTHON:-}" && -x "$ROOT/.venv/bin/python" ]] && PYTHON="$ROOT/.venv/bin/python"
+[[ -z "${ATLAS_PYTHON:-}" && -x "$ROOT/work/atlas-venv/bin/python" ]] && ATLAS_PYTHON="$ROOT/work/atlas-venv/bin/python"
+PYTHON="${PYTHON:-python3}"
+ATLAS_PYTHON="${ATLAS_PYTHON:-$PYTHON}"
+JOBS="${JOBS:-$(nproc)}"
+mkdir -p "$B/shots" "$B/log"
+rm -f "$B"/log/*
+
+# ---- build. A program is built again only when some source is newer than it.
+build() {
+  local out="$B/$1"
+  shift
+  if [[ -x "$out" && -z "$(find ../firmware/core ../card-tools . -newer "$out" \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) -print -quit)" ]]; then
+    return 0
+  fi
+  g++ -O2 -std=c++17 -Wall -Wno-format-truncation -Wno-misleading-indentation "$@" -o "$out.new" && mv "$out.new" "$out"
+}
+export -f build
+export B
+{
+  echo "nomadc ../card-tools/nomadc.cpp -lz"
+  echo "mesh_echo mesh_echo.cpp"
+  echo "link_host link_host.cpp -lcrypto"
+  echo "sim sim.cpp -lz"
+  for t in test_*.cpp; do
+    libs=""
+    [[ $t == test_seal.cpp ]] && libs="-lcrypto"
+    echo "${t%.cpp} $t $libs"
+  done
+} | xargs -P "$JOBS" -I{} bash -c 'build {}' 2> "$B/log/build.txt" || { cat "$B/log/build.txt"; echo "BUILD FAILED"; exit 1; }
+
+# ---- the small test card. It depends only on the extract and the card tools, so it is kept between runs.
+CARD_KEY="$(cat "$OSM" ../card-tools/{nomadc.cpp,pbf.h,demo_tiles.py,nomad_card.py} ../firmware/core/roads_format.h | sha256sum)"
+if [[ "$(cat "$B/card.key" 2>/dev/null)" != "$CARD_KEY" ]]; then
+  "$B/nomadc" "$B/r.nmr" test "$OSM" & roads=$!
+  "$PYTHON" ../card-tools/demo_tiles.py "$OSM" "$B/m.pmtiles" & map=$!
+  wait $roads && wait $map || { echo "CARD FAILED"; exit 1; }
+  "$PYTHON" ../card-tools/nomad_card.py --roads "$B/r.nmr" --map "$B/m.pmtiles" --out "$B/nomad.img" || exit 1
+  echo "$CARD_KEY" > "$B/card.key"
+fi
+
+# ---- run. Each test writes its own log, and leaves a .fail file when it fails.
+run() {
+  local name="$1" began=$SECONDS
+  shift
+  if "$@" > "$B/log/$name.txt" 2>&1; then
+    echo "pass  $name ($((SECONDS - began)) s)"
+  else
+    touch "$B/log/$name.fail"
+    echo "FAIL  $name ($((SECONDS - began)) s)"
+  fi
+}
+throttle() {
+  while (( $(jobs -rp | wc -l) >= JOBS )); do
+    wait -n || true
+  done
+}
+for t in test_*.cpp; do
+  name="${t%.cpp}"
+  case "$name" in
+    test_router) args=("$B/r.nmr" 2000) ;;
+    test_guide) args=("$B/r.nmr" ${GUIDE_TRIP:-38.9101 -77.0444 38.8899 -76.9905} 4) ;;
+    *) args=() ;;
+  esac
+  throttle
+  run "$name" "$B/$name" "${args[@]}" &
+done
+throttle
+run test_guide_side "$B/test_guide" "$B/r.nmr" ${GUIDE_TRIP:-38.9101 -77.0444 38.8899 -76.9905} 1 13 &
+throttle
+run test_mesh "$PYTHON" test_mesh.py "$B/mesh_echo" &
+throttle
+run sim "$B/sim" "$B/nomad.img" "$B/shots" &
+if [[ -n "$ATLAS" ]]; then
+  throttle
+  ATLAS_REPO="$ATLAS" run test_link "$ATLAS_PYTHON" "$PWD/test_link.py" "$B/link_host" &
+fi
+wait
+
+failed=("$B"/log/*.fail)
+if [[ -e "${failed[0]}" ]]; then
+  for f in "${failed[@]}"; do
+    echo "==== $(basename "$f" .fail)"
+    tail -n 30 "${f%.fail}.txt"
+  done
+  echo "TESTS FAILED: ${#failed[@]}"
+  exit 1
+fi
+echo "ALL TESTS PASSED"
