@@ -283,7 +283,7 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Part | How |
 |---|---|
 | Routing, full US card | 2,000 random routes, all as fast as an exact search of the whole country. Average 1,967 km and 2,085 card reads; worst 4,792 |
-| Routes against another router | Valhalla, from the same road data: 200 city pairs in the Northeast and 246 in the Midwest. Seven differ by more than 10% in length or time. In six, NOMAD's route is at most 5% slower by Valhalla's own speeds; the seventh ends outside that Valhalla map and is still to be checked |
+| Routes against another router | 841 routes between cities all over the lower 48, against [Valhalla](https://github.com/valhalla/valhalla) with the same road data. Typical difference in length: 0.2% or less. [Every difference over 10% is explained](docs/ROUTE_CHECK.md) |
 | US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
@@ -308,7 +308,6 @@ Nothing yet.
 - Battery percentage and time left on a real battery.
 - The update of the Wi-Fi and Bluetooth chip, and drones that use long-range Bluetooth.
 - ATLAS's screen on a real Jetson: speed, memory, and its effect on Ray. See [docs/LATER.md](docs/LATER.md).
-- Routes in the West and South against another router. That comparison is running.
 
 ## What is in this folder
 
