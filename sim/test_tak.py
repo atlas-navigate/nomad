@@ -406,9 +406,12 @@ def tak_server(a, b):
     b.p.kill()
     a.do('later 5')
     server.stop()
-    ok(a.server(TROUBLE) and until(lambda: 'has run out' in a.news['problem'], 12), 'five days later the certificate for two days is over: NOMAD says what to do')
+    ok(a.server(TROUBLE) and 'broke off' in a.news['problem'], 'the server stops again: NOMAD says so')
+    a.do('wifi off')                                    # any change in the settings makes it try at once
+    ok( until(lambda: 'has run out' in a.news['problem'], 12), 'five days later the certificate for two days is over: NOMAD says what to do')
     server = TakServer(ours, cert, cert)
     a.do('later 0')
+    a.do('wifi on')
     ok(a.server(ONLINE, 25) and not a.news['problem'], 'and does not say so without need')
     a.do('signout')
     ok(a.server(OFF) and until(lambda: not server.clients), 'signed out: the connection is closed')
@@ -437,8 +440,9 @@ def open_tak_server():
     pod('pod', 'rm', '-f', '-i', 'nomad-ots')
     pod('pod', 'create', '--name', 'nomad-ots', '-p', '127.0.0.1:8446:8446', '-p', '127.0.0.1:8089:8089')
     try:
-        pod('run', '-d', '--pod', 'nomad-ots', '-e', 'POSTGRES_USER=ots', '-e', 'POSTGRES_PASSWORD=ots', '-e', 'POSTGRES_DB=ots', 'docker.io/postgis/postgis:17-3.5')
-        pod('run', '-d', '--pod', 'nomad-ots', 'docker.io/library/rabbitmq:4-alpine')
+        pod('run', '-d', '--pod', 'nomad-ots', '--name', 'nomad-ots-db', '-e', 'POSTGRES_USER=ots', '-e', 'POSTGRES_PASSWORD=ots', '-e', 'POSTGRES_DB=ots', 'docker.io/postgis/postgis:17-3.5')
+        pod('run', '-d', '--pod', 'nomad-ots', 'docker.io/library/rabbitmq:4-alpine', 'sh', '-c',
+            'echo "deprecated_features.permit.transient_nonexcl_queues = true" > /etc/rabbitmq/conf.d/20-ots.conf; exec docker-entrypoint.sh rabbitmq-server')      # OpenTAKServer 1.8 needs that
         pod('run', '-d', '--pod', 'nomad-ots', '--name', 'nomad-ots-server', 'nomad-ots-test')
 
         def fingerprint():
@@ -447,6 +451,8 @@ def open_tak_server():
             except (OSError, ValueError):
                 return None
         want = until(fingerprint, 180)
+        # Its owner puts people in a group. Without one, this server does not say when somebody leaves.
+        pod('exec', 'nomad-ots-db', 'psql', '-U', 'ots', '-c', "INSERT INTO groups_users SELECT u.id, g.id, d, true FROM \"user\" u, groups g, (VALUES ('IN'), ('OUT')) v(d) WHERE g.name = '__ANON__'")
         a, b = Nomad('Ann', ip='127.0.0.1'), Nomad('Bo', ip='127.0.0.1')
         a.do('where 38.90000 -77.03000')
         a.do('signin 127.0.0.1 administrator wrong')
@@ -465,7 +471,7 @@ def open_tak_server():
         b.do('to Ann Only you')
         ok(a.got(text='Only you', private=True) and b.got(text='Only you', state=3), 'OpenTAKServer: a private one, and its receipt')
         b.p.kill()
-        ok(until(lambda: not a.people['Bo']['fresh'], 20), 'OpenTAKServer: it says when somebody leaves')
+        ok(until(lambda: not a.people.get('Bo', {'fresh': True})['fresh'], 20), 'OpenTAKServer: it says when somebody leaves')
     finally:
         print(pod('logs', '--tail', '15', 'nomad-ots-server') if bad else '', end='')
         pod('pod', 'rm', '-f', 'nomad-ots')

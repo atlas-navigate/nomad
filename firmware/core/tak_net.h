@@ -807,9 +807,12 @@ class TakNet {
       cut_.clear();
       bool ok = tls_.connect(os_, s.host, streamPort, who);
       triedAt_ = heardAt_ = pingAt_ = os_.ms();
-      retryIn_ = ok ? 5000 : std::min<uint32_t>(retryIn_ ? retryIn_ * 2 : 5000, 60000);
+      retryIn_ = std::min<uint32_t>(retryIn_ ? retryIn_ * 2 : 5000, 60000);              // also when it worked: some servers accept, and hang up at once
       say(ok ? TakNews::ONLINE : TakNews::TROUBLE, !ok && ranOut(s.cert, os_.utc()) ? "NOMAD's certificate has run out. Sign out, then connect again" : "");
       return;
+    }
+    if (ms - triedAt_ > 60000) {
+      retryIn_ = 2500;                                  // a connection that lasts: after a break, quickly back
     }
     if (full()) {
       heardAt_ = ms;                                    // the screen is behind. The rest waits in the connection, nothing gets lost
@@ -833,7 +836,7 @@ class TakNet {
     }
     if (!tls_.isOpen()) {
       triedAt_ = ms;
-      say(TakNews::TROUBLE);
+      say(TakNews::TROUBLE, "The connection broke off. Trying again by itself");
     }
   }
   void deliver() {
