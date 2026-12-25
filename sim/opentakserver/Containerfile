@@ -1,0 +1,6 @@
+# OpenTAKServer (GPL-3.0, https://github.com/brian7704/OpenTAKServer), only as something to test against: "python3 sim/test_tak.py tak_host ots".
+FROM docker.io/library/python:3.13-slim
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends nginx openssl libmagic1 gcc g++ libpq5 curl ffmpeg > /dev/null
+RUN pip install -q --no-cache-dir opentakserver "psycopg[binary]"
+COPY start.sh /start.sh
+CMD ["bash", "/start.sh"]

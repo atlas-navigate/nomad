@@ -199,5 +199,76 @@ int main() {
     b.st.chipUpdate = -1;
     ok(!navigating && !saving && !chip && b.updateBlocked().empty(), "and never during navigation, while the radio is saved, or during the other chip's update");
   }
+
+  // ATAK and the mesh radio side by side: nothing typed for one may ever go out on the other.
+  {
+    MeshClient radio;
+    std::string onMesh;
+    std::vector<TakOut> onTak;
+    radio.write = [&](const uint8_t *d, size_t n) { onMesh.append((const char *)d, n); };
+    radio.rnd = [] { return 7u; };
+    radio.me = 1;
+    radio.nodes.push_back({});
+    radio.nodes.back().num = 2;                         // the same number as somebody on ATAK
+    radio.nodes.back().longName = "Mesh two";
+    App b(r, m, radio);
+    b.now = 1798218000;
+    b.ms = 1000;
+    b.st.radioOk = true;
+    b.tak.send = [&](const TakOut &o) { onTak.push_back(o); };
+    b.tak.rnd = [] { return 9u; };
+    b.tak.me.server = true;
+    b.tak.begin();
+    TakNews n;
+    n.server = TakNews::ONLINE;
+    auto here = [](const char *uid, const char *name) {
+      return TakIn{std::string("<event uid=\"") + uid + "\" type=\"a-f-G\"><point lat=\"1\" lon=\"1\"/><detail><contact callsign=\"" + name + "\" endpoint=\"*:-1:stcp\"/></detail></event>", ""};
+    };
+    b.takNews({here("U1", "TAK one"), here("U2", "TAK two")}, {}, n);
+    onTak.clear();
+    auto send = [&](const char *t) {
+      b.draft = t;
+      b.draw(g);
+      b.tap(430, 800 - 30);
+    };
+    b.openChat(true, 2);
+    send("for TAK two");
+    b.openChat(true, BROADCAST);
+    send("for everyone on ATAK");
+    bool quiet = onMesh.empty() && radio.msgs.empty();
+    ok(quiet && onTak.size() == 2 && onTak[0].data.find("callsign=\"TAK two\"") != std::string::npos && b.draft.empty(), "what is typed in an ATAK conversation never reaches the mesh radio");
+    onTak.clear();
+    b.openChat(false, 2);
+    send("for Mesh two");
+    b.openChat(false, BROADCAST);
+    send("for the mesh");
+    ok(onTak.empty() && radio.msgs.size() == 2 && onMesh.find("for Mesh two") != std::string::npos, "and what is typed for the mesh never reaches ATAK");
+    onMesh.clear();
+    n.server = TakNews::TROUBLE;
+    b.takNews({}, {}, n);
+    b.openChat(true, 2);
+    send("offline");
+    ok(onMesh.empty() && onTak.empty() && b.draft == "offline", "without a connection an ATAK message stays in the box; the mesh is not a way around");
+    b.openChat(false, 2);
+    ok(b.draft.empty(), "half a message does not follow into another conversation");
+    b.openChat(false, 2);
+    b.draft = "still";
+    b.openChat(false, 2);
+    ok(b.draft == "still", "but it stays in its own");
+
+    // The lists open the right one, also when both have the same number.
+    b.takNews({here("U2", "TAK two")}, {}, n);
+    b.screen = App::PEOPLE;
+    b.draw(g);
+    std::set<std::pair<bool, uint32_t>> opened;
+    for (int y = 130; y < 380; y += 78) {
+      b.screen = App::PEOPLE;
+      b.draw(g);
+      b.tap(200, y);
+      opened.insert({b.chatTak, b.chatWith});
+    }
+    ok(opened.count({false, 2}) && opened.count({true, 2}) && opened.count({true, 1}), "People opens the person who was tapped");
+    ok(b.tak.unread() == 0, "no unread messages from nowhere");
+  }
   return bad != 0;
 }

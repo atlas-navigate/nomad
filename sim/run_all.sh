@@ -3,7 +3,7 @@
 #   sim/run_all.sh region.osm.pbf [patched-atlas-control-folder]
 # ATLAS's page on NOMAD (test_view) also needs podman, bubblewrap, libjpeg, and VIEW_BROWSER: the chrome-headless-shell that
 # "playwright install chromium-headless-shell" downloads. Without them that one test is skipped, and says so.
-# Needs g++, zlib, OpenSSL headers, and Python with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic
+# Needs g++, zlib, OpenSSL headers, and Python with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic takproto
 # PYTHON and ATLAS_PYTHON choose the Python programs. ATLAS_PYTHON needs ATLAS's own requirements, plus pynacl and cryptography.
 # Results stay in work/test (NOMAD_TEST_DIR), and the screen pictures in work/test/shots.
 set -uo pipefail
@@ -31,6 +31,16 @@ else
   echo "skip  test_view: it needs ATLAS, podman, bubblewrap and VIEW_BROWSER"
 fi
 
+# The network test of ATAK needs the phone's TLS library, mbedTLS 3.6, built from https://github.com/Mbed-TLS/mbedtls/releases:
+#   cmake -B build -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DCMAKE_INSTALL_PREFIX=.../work/mbedtls/out && cmake --build build --target install
+MBEDTLS="${MBEDTLS:-$ROOT/work/mbedtls/out}"
+TAK=""
+if [[ -f "$MBEDTLS/include/mbedtls/ssl.h" ]] && unshare -rn true 2> /dev/null; then
+  TAK=1
+else
+  echo "skip  test_tak_net: it needs mbedTLS 3.6 (MBEDTLS=folder) and unshare"
+fi
+
 # ---- build. A program is built again only when some source is newer than it.
 build() {
   local out="$B/$1"
@@ -48,6 +58,7 @@ export B
   echo "link_host link_host.cpp -lcrypto"
   echo "radio_host radio_host.cpp"
   echo "update_host update_host.cpp -lcrypto"
+  [[ -n "$TAK" ]] && echo "tak_host tak_host.cpp -I$MBEDTLS/include -L$MBEDTLS/lib64 -L$MBEDTLS/lib -lmbedtls -lmbedx509 -lmbedcrypto"
   [[ -n "$VIEW" ]] && echo "view_host view_host.cpp -lssl -lcrypto -ljpeg"
   echo "sim sim.cpp -lz"
   echo "us_card us_card.cpp -lz"                            # run by card-tools/build_us_card.sh, on the full card
@@ -105,6 +116,10 @@ throttle
 run test_radio "$PYTHON" test_radio.py "$B/radio_host" &
 throttle
 run test_update_e2e "$PYTHON" test_update.py "$B/update_host" &
+if [[ -n "$TAK" ]]; then
+  throttle
+  run test_tak_net "$PYTHON" test_tak.py "$B/tak_host" &
+fi
 throttle
 run sim "$B/sim" "$B/nomad.img" "$B/shots" &
 if [[ -n "$ATLAS" ]]; then

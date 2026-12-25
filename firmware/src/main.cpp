@@ -145,7 +145,8 @@ static void linkTask(void *) {
 }
 
 // ---------------------------------------------------------------- messages survive a power-off
-static void saveMessages() { File f = LittleFS.open("/msgs.new", "w"); if (!f) return; size_t k = meshc.msgs.size() > 100 ? meshc.msgs.size() - 100 : 0; for (size_t i = k; i < meshc.msgs.size(); i++) { auto &m = meshc.msgs[i]; uint32_t h[6] = {m.from, m.to, m.id, m.time, uint32_t(m.channel | m.state << 8 | m.unread << 16), (uint32_t)m.text.size()}; f.write((uint8_t *)h, 24); f.write((const uint8_t *)m.text.data(), m.text.size()); } f.close(); LittleFS.rename("/msgs.new", "/msgs"); }
+static void takSaveMessages();
+static void saveMessages() { File f = LittleFS.open("/msgs.new", "w"); if (!f) return; size_t k = meshc.msgs.size() > 100 ? meshc.msgs.size() - 100 : 0; for (size_t i = k; i < meshc.msgs.size(); i++) { auto &m = meshc.msgs[i]; uint32_t h[6] = {m.from, m.to, m.id, m.time, uint32_t(m.channel | m.state << 8 | m.unread << 16), (uint32_t)m.text.size()}; f.write((uint8_t *)h, 24); f.write((const uint8_t *)m.text.data(), m.text.size()); } f.close(); LittleFS.rename("/msgs.new", "/msgs"); takSaveMessages(); }
 static void loadMessages() { File f = LittleFS.open("/msgs", "r"); uint32_t h[6]; while (f && f.read((uint8_t *)h, 24) == 24 && h[5] < 300) { MeshMsg m; m.from = h[0]; m.to = h[1]; m.id = h[2]; m.time = h[3]; m.channel = h[4] & 255; m.state = MeshMsg::S(h[4] >> 8 & 255); m.unread = h[4] >> 16 & 1; m.text.resize(h[5]); if (h[5] && f.read((uint8_t *)&m.text[0], h[5]) != (int)h[5]) break; meshc.msgs.push_back(m); } }
 
 // ---------------------------------------------------------------- compass and motion chip (LSM303AGR), on the touch driver's bus
@@ -199,12 +200,15 @@ static void loadBattery() {
   app->power.capacity = app->set.batteryMah;            // not setCapacity: what was saved already belongs to this size
 }
 // Only NOMAD's own things. The mesh radio keeps its settings, and the map card is never written.
+static void takErase();
 static void eraseEverything() {
   wifi->forgetAll();
   prefs.clear();
   LittleFS.remove("/msgs");
   LittleFS.remove("/msgs.new");
   LittleFS.remove("/radio");
+  LittleFS.remove("/radio.new");
+  takErase();
   ESP.restart();                                        // lets go of the radio's wire on the way (meshLetGo)
 }
 
@@ -329,6 +333,7 @@ static void meshPowerChanged() {
   wake();
 }
 
+#include "tak_radio.h"
 #include "serial_report.h"
 
 void setup() {
@@ -354,6 +359,7 @@ void setup() {
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
   updateBegin();
+  takBegin();
   reportStart(card);
   meshBegin();                                          // meshc connects when the radio's line comes up
   GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
@@ -414,6 +420,7 @@ void loop() {
   { static uint32_t minute = 0; if (app->now / 60 != minute) minute = app->now / 60, app->dirty = true; }       // the clock on the screen
   wifiNews(ms);
   updateNews(ms);
+  takPoll(ms);
   scanNews(app->scan, ms);
   while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
   meshPowerChanged();

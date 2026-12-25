@@ -161,6 +161,98 @@ struct Pages {                                          // a friend of App, so i
     a.upUndone.clear();
     a.st = keep;
   }
+  static std::string cot(const std::string &uid, const char *type, double lat, double lon, const std::string &detail) {
+    char b[300];
+    snprintf(b, 300, "<event version=\"2.0\" uid=\"%s\" type=\"%s\" start=\"2026-12-25T17:00:00Z\" stale=\"2026-12-25T17:05:00Z\"><point lat=\"%.5f\" lon=\"%.5f\"/><detail>", uid.c_str(), type, lat, lon);
+    return b + detail + "</detail></event>";
+  }
+  // People and messages from ATAK around this place. The page stays switched on afterwards.
+  void takPeople(double lat, double lon) {
+    auto person = [&](const char *uid, const char *name, const char *team, const char *role, double dy, double dx, int battery) {
+      a.tak.hear({cot(uid, "a-f-G-U-C", lat + dy, lon + dx, std::string("<contact endpoint=\"*:-1:stcp\" callsign=\"") + name + "\"/><__group name=\"" + team + "\" role=\"" + role + "\"/><status battery=\"" + std::to_string(battery) + "\"/>"), ""});
+    };
+    auto says = [&](const char *uid, const char *name, const std::string &to, const char *id, const char *text) {
+      a.tak.hear({cot("GeoChat.x", "b-t-f", 0, 0, "<__chat id=\"" + to + "\" chatroom=\"" + to + "\" senderCallsign=\"" + name + "\" messageId=\"" + id + "\"/><link uid=\"" + uid + "\" relation=\"p-p\"/><remarks>" + text + "</remarks>"), ""});
+    };
+    if (a.tak.me.uid.empty()) {
+      a.tak.rnd = [] { return 0x5EEDu; };
+      a.tak.send = [](const TakOut &) {};
+      a.tak.me.name = "JAY";
+      a.tak.begin();
+    }
+    a.tak.me.server = true;
+    a.st.wifiUp = true;
+    TakNews n;
+    n.server = TakNews::ONLINE;
+    a.takNews({}, {}, n);
+    person("A1", "VIPER", "Dark Blue", "Team Lead", .0040, .0022, 64);
+    person("A2", "DOC", "White", "Medic", -.0035, .0045, 88);
+    person("A3", "RAVEN 2-1", "Yellow", "Forward Observer", -.0010, -.0040, 41);
+    person("A4", "HQ", "Dark Green", "HQ", .0075, -.0030, 100);
+    a.tak.person(4)->until = 0;                         // not heard for a while
+    person("A5", "HAWK", "Orange", "Team Member", .0020, .0052, 9);
+    a.tak.hear({cot("A5-9-1-1", "b-a-o-tbl", lat + .0020, lon + .0052, "<link uid=\"A5\" relation=\"p-p\"/><emergency type=\"911 Alert\">HAWK</emergency>"), ""});
+    says("A1", "VIPER", TAK_ALL, "m1", "Rally at the north gate at 6");
+    says("A2", "DOC", a.tak.me.uid, "m2", "Do you still have the first aid kit?");
+    a.tak.sendText("Yes, both of them. I can bring them over in ten minutes", 2);
+    a.tak.sent(a.tak.msgs.back().id, true);
+    a.tak.hear({cot("m2", "b-t-f-d", 0, 0, ""), ""});
+    says("A2", "DOC", a.tak.me.uid, "m3", "Please do, we are behind the stone building");
+  }
+  void atak() {
+    Status keep = a.st;
+    a.onTak = [] {};
+    a.onTakSignIn = [this](const std::string &, const std::string &, const std::string &) {
+      TakNews n;
+      n.sign = TakNews::WORKING;
+      a.takNews({}, {}, n);
+    };
+    a.onTakAnswer = [](bool) {};
+    a.tak.me = {};
+    a.tak.me.name = "NOMAD-5EED";
+    a.takNews({}, {}, {});
+    go(App::S_TAK);
+    all("atak_off");
+    a.st.wifiUp = true;
+    a.takConnect();
+    a.entry_.value = "tak.example.org";
+    shot("atak_address");
+    std::string address = "tak.example.org";
+    a.back();
+    TakNews n;
+    a.takHost_ = address;
+    n.sign = TakNews::WORKING;
+    a.takNews({}, {}, n);
+    shot("atak_signing_in");
+    n.sign = TakNews::ASK;
+    n.print = "6B1F0A93C2D84E7755AA19B0F3C6E2D14C8E90B7A1D25F3384BC67E0912DFA58";
+    a.takNews({}, {}, n);
+    all("atak_fingerprint");
+    n.sign = TakNews::FAILED;
+    n.problem = "No TAK Server answered at tak.example.org, port 8446. NOMAD needs a server with certificate enrollment.";
+    a.takNews({}, {}, n);
+    shot("atak_failed");
+    a.tak.me = {};
+    double lat = a.fix.valid ? a.fix.lat : 38.9, lon = a.fix.valid ? a.fix.lon : -77.03;
+    takPeople(lat, lon);
+    a.tak.me.host = address;
+    a.tak.me.user = "jay";
+    a.tak.me.cert = a.tak.me.key = a.tak.me.ca = "x";
+    a.tak.me.wifi = true;
+    all("atak_connected");
+    a.screen = App::SETTINGS;
+    shot("settings_atak");
+    a.screen = App::MSGS;
+    shot("atak_messages");
+    a.openChat(true, 2);
+    shot("atak_chat");
+    a.openChat(true, BROADCAST);
+    shot("atak_everyone");
+    a.screen = App::PEOPLE;
+    shot("atak_people");
+    a.openChat(false, BROADCAST);
+    a.st = keep;
+  }
   void run() {
     RadioConfig r(a.mesh);
     radio = a.radio = &r;
@@ -374,6 +466,7 @@ struct Pages {                                          // a friend of App, so i
     go(App::S_BATTERY);
     shot("battery");
     updates();
+    atak();
     go(App::S_ABOUT);
     all("about");
     a.open(App::S_LICENSES);

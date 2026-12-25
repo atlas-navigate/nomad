@@ -6,6 +6,7 @@ inline void App::drawSettings(Gfx &g) {
   row(g, "Wi-Fi", st.wifiUp ? st.wifiName : "Not connected", [this] { openWifi(); });
   row(g, "ATLAS", st.atlas == AtlasLink::ONLINE ? "Connected" : st.atlas == AtlasLink::UNPAIRED ? "Not paired" : "Looking", [this] { open(S_ATLAS); });
   row(g, "Mesh radio", radio && radio->powerBad() ? "Power needs fixing" : st.radioOk ? "On" : "Off", [this] { open(S_RADIO); });
+  row(g, "ATAK", takState(), [this] { open(S_TAK); });
   row(g, "GPS and compass", "", [this] { open(GPS); });
   row(g, "Display", std::to_string(set.brightness) + "%", [this] { open(S_DISPLAY); });
   row(g, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, [this] { open(S_TIME); });
@@ -437,10 +438,10 @@ inline void App::drawLicenses(Gfx &g) {
 }
 inline void App::drawReset(Gfx &g) {
   page(g, "Reset");
-  note(g, "This erases what NOMAD itself has saved: its settings, all messages, saved Wi-Fi networks and the link with ATLAS.", TXT);
+  note(g, "This erases what NOMAD itself has saved: its settings, all messages, saved Wi-Fi networks, the link with ATLAS and the sign-in to a TAK Server.", TXT);
   note(g, "It does not change the mesh radio's settings, and it does not touch the map card.");
   bigButton(g, "Erase NOMAD's settings", LINE, RED, [this] {
-    confirm({"Erase everything?", "Settings, messages, saved networks and the link with ATLAS will be gone. This can't be undone. NOMAD then restarts.", "Erase", true, [this] {
+    confirm({"Erase everything?", "Settings, messages, saved networks, the link with ATLAS and the TAK Server sign-in will be gone. This can't be undone. NOMAD then restarts.", "Erase", true, [this] {
       if (onReset) {
         onReset();
       }

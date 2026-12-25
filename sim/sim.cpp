@@ -17,5 +17,14 @@ int main(int c, char **v) {
     A.nav.stop(); Compass::Cal &q = A.compass.cal; q.magic = Compass::MAGIC; q.right = {1, 0, 0}; q.top = {0, 1, 0}; q.out = {0, 0, 1}; double H = 135 * M_PI / 180, P = 40 * M_PI / 180, D = declination(f.lat, f.lon) * M_PI / 180, I = dipAngle(f.lat, f.lon) * M_PI / 180, e = cos(I) * sin(D), nn = cos(I) * cos(D), u = -sin(I), fw = e * sin(H) + nn * cos(H), rt = e * cos(H) - nn * sin(H); V3 a{0, float(sin(P)), float(cos(P))}, m{float(rt), float(fw * cos(P) + u * sin(P)), float(-fw * sin(P) + u * cos(P))};
     f.kmh = 0; f.course = -1; A.ms += 400000; A.onFix(f); for (int i = 0; i < 40; i++) A.ms += 50, A.onMotion(a, m); A.view.zoom = 18; A.follow = true; shot("walk"); A.night = false; shot("walk_day"); A.night = true; A.screen = App::GPS; shot("gps"); A.compass.begin(); A.compass.step = Compass::TURN; shot("compass_setup"); A.compass.cancel(); }
   A.screen = App::MSGS; shot("messages"); A.chatWith = 3; A.screen = App::CHAT; A.draft = "On my way"; shot("chat"); A.tap(48, 770); shot("keys_numbers"); A.tap(37, 710); shot("keys_symbols"); A.tap(48, 770); A.screen = App::PEOPLE; shot("people"); A.screen = App::ATLAS; shot("atlas");
+  A.screen = App::MAP;                                  // ATAK's people on the map
+  A.follow = true;
+  A.view.zoom = 14.4;
+  Pages{A, shot, g}.takPeople(A.fix.lat, A.fix.lon);
+  shot("atak_map");
+  A.night = false;
+  shot("atak_map_day");
+  A.night = true;
+  A.tak = {};
   A.view.zoom = 14; A.night = c < 4; A.go(e0, "North Highland Avenue"); while (!A.nav.complete) A.tick(); A.screen = App::HOME; shot("home_navigating"); A.nav.stop(); Pages{A, shot, g}.run(); return 0;
 }

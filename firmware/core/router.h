@@ -2,6 +2,7 @@
 // touches a few hundred junctions, then the winning path is unpacked one road at a time.
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <vector>
 #include "page_store.h"

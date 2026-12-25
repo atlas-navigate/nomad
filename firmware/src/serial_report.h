@@ -28,8 +28,9 @@ static void reportStatus(uint32_t ms) {
   }
   last = ms;
   static const char *const ATLAS_NOW[] = {"not paired", "waiting for approval", "looking", "connected"};
-  Serial.printf("%lu s | gps: %s, %d satellites, %s | mesh: power %s, wire GPIO%d %s, %s | battery: %d mV | wifi chip: %s | atlas: %s | free: %u KB fast, %u KB large\n", (unsigned long)(ms / 1000),
+  Serial.printf("%lu s | gps: %s, %d satellites, %s | mesh: power %s, wire GPIO%d %s, %s | battery: %d mV | wifi chip: %s | atlas: %s | atak: %s, %u people | free: %u KB fast, %u KB large\n", (unsigned long)(ms / 1000),
                 nmea.sentences ? "talking" : "silent", nmea.fix.sats, nmea.fix.valid ? "position ok" : "no position", meshWire.radioOn() ? "on" : "off", MESH_TX, meshWire.live() ? "attached" : "let go",
                 meshc.synced ? "radio answers" : "no answer", int(analogReadMilliVolts(BAT_ADC) * BAT_SCALE), app->st.wifiChip.empty() ? "no answer" : app->st.wifiChip.c_str(), ATLAS_NOW[app->st.atlas & 3],
+                !app->tak.on() ? "off" : app->tak.online() ? "server connected" : app->tak.net.wifi ? "on this wifi" : "not connected", unsigned(app->tak.people.size()),
                 unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024));
 }
