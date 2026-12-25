@@ -1,5 +1,5 @@
 diff --git a/app.py b/app.py
-index 5cf20c7..aef15fe 100755
+index 5cf20c7..37df9c3 100755
 --- a/app.py
 +++ b/app.py
 @@ -352,6 +352,7 @@ local_device_state = local_device.LocalDevice(
@@ -19,7 +19,22 @@ index 5cf20c7..aef15fe 100755
          body["token"] = token
      body.update(extra or {})
      resp = jsonify(body)
-@@ -1094,7 +1095,7 @@ def api_pair_revoke(client_id):
+@@ -1082,7 +1083,13 @@ def api_pair_deny(request_id):
+ @app.route("/api/pair/clients")
+ def api_pair_clients():
+     me = request.environ["atlas.client"]["id"]
+-    return jsonify([dict(c, this=(c["id"] == me)) for c in pairing.list_clients()])
++    rows = []
++    for c in pairing.list_clients():
++        row = dict(c, this=(c["id"] == me))
++        if c["kind"] == "nomad":
++            row["share_wifi"] = nomad_links.shares(c["id"])
++        rows.append(row)
++    return jsonify(rows)
+ 
+ 
+ @app.route("/api/pair/clients/<client_id>", methods=["DELETE"])
+@@ -1094,7 +1101,7 @@ def api_pair_revoke(client_id):
          refused = _owner_only()
          if refused:
              return refused
@@ -28,7 +43,7 @@ index 5cf20c7..aef15fe 100755
          return jsonify({"ok": False, "code": "primary_last",
                          "error": "Make another device the primary user first."}), 409
      ok = pairing.revoke(client_id)
-@@ -3444,6 +3445,7 @@ def _factory_reset_local_state():
+@@ -3444,6 +3451,7 @@ def _factory_reset_local_state():
              pass
          except OSError as exc:
              problems.append(f"{os.path.basename(path)}: {exc.strerror}")
@@ -36,7 +51,7 @@ index 5cf20c7..aef15fe 100755
      shutil.rmtree(atlas_paths.BACKUP_DIR, ignore_errors=True)
      updates.forget()
      out, rc = atlas_helper.run("net.forget_all", timeout=60)
-@@ -4320,6 +4322,7 @@ def _start_hotspot_with_saved_config():
+@@ -4320,6 +4328,7 @@ def _start_hotspot_with_saved_config():
      )
      if rc != 0:
          return {"ok": False, "error": out or "Failed to start hotspot"}
@@ -44,7 +59,7 @@ index 5cf20c7..aef15fe 100755
      return {"ok": True, "ssid": ssid}
  
  
-@@ -4719,6 +4722,116 @@ def api_wifi_networks():
+@@ -4719,6 +4728,116 @@ def api_wifi_networks():
      networks.sort(key=lambda n: (-int(n["in_use"]), -n["signal"]))
      return jsonify({"networks": networks})
  
@@ -161,7 +176,7 @@ index 5cf20c7..aef15fe 100755
  @app.route("/api/wifi/connect", methods=["POST"])
  @limiter.limit("10 per minute")
  def api_wifi_connect():
-@@ -4755,6 +4868,7 @@ def api_wifi_connect():
+@@ -4755,6 +4874,7 @@ def api_wifi_connect():
          )
  
          def _run_background_connect():
@@ -169,7 +184,7 @@ index 5cf20c7..aef15fe 100755
              with _WIFI_OPS_LOCK:
                  result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
              _set_wifi_switch_state(
-@@ -4764,6 +4878,8 @@ def api_wifi_connect():
+@@ -4764,6 +4884,8 @@ def api_wifi_connect():
                  message=result.get("message") or result.get("error") or "",
                  result=result,
              )
@@ -178,7 +193,7 @@ index 5cf20c7..aef15fe 100755
              if result.get("ok"):
                  logger.info("Background Wi-Fi setup joined %s (limited=%s)", ssid, result.get("limited"))
              else:
-@@ -4788,6 +4904,7 @@ def api_wifi_connect():
+@@ -4788,6 +4910,7 @@ def api_wifi_connect():
              "message": f"Atlas is switching to {ssid}. If it cannot connect, it will fall back to hotspot mode.",
          })
  
@@ -186,7 +201,7 @@ index 5cf20c7..aef15fe 100755
      with _WIFI_OPS_LOCK:
          result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
      _set_wifi_switch_state(
-@@ -4798,6 +4915,8 @@ def api_wifi_connect():
+@@ -4798,6 +4921,8 @@ def api_wifi_connect():
          result=result,
      )
      if not result.get("ok"):
@@ -195,7 +210,7 @@ index 5cf20c7..aef15fe 100755
          return jsonify(result), 500
      return jsonify(result)
  
-@@ -5104,6 +5223,7 @@ def main():
+@@ -5104,6 +5229,7 @@ def main():
      gps_baud = args.gps_baud or int(settings.get("gps_baud", 9600))
  
      mesh = MeshManager(port=mesh_port, socketio=socketio)
@@ -203,6 +218,21 @@ index 5cf20c7..aef15fe 100755
  
      # Kill switch: if /atlas_data/atlas-control/data/mesh_disabled exists,
      # don't try to talk to the radio. The Heltec V4 firmware can spew
+diff --git a/docs/PAIRING.md b/docs/PAIRING.md
+index 298bcc2..f9e0169 100644
+--- a/docs/PAIRING.md
++++ b/docs/PAIRING.md
+@@ -64,6 +64,10 @@ once) and can hand the role to another device (**Make primary**); it can't
+ remove itself while other devices remain. Other devices can remove only
+ themselves.
+ 
++A paired NOMAD has a switch there: **Follow Atlas to new Wi-Fi networks**. It is
++off until the primary user turns it on, because Atlas then gives that NOMAD the
++passwords of the networks it moves to.
++
+ Lost the primary user's phone? Hold the Atlas button for 15 seconds (below).
+ That erases Atlas's data; the next device pairs with the button again.
+ 
 diff --git a/install.sh b/install.sh
 index bcb9976..4ab40a8 100755
 --- a/install.sh
@@ -249,10 +279,10 @@ index c15ec0d..a6ba67b 100644
              logger.warning("Cannot send — not connected")
 diff --git a/nomad_link.py b/nomad_link.py
 new file mode 100644
-index 0000000..a3e6321
+index 0000000..857eacb
 --- /dev/null
 +++ b/nomad_link.py
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,205 @@
 +"""
 +NOMAD link: keeps a paired NOMAD handheld with this Atlas when Atlas changes Wi-Fi.
 +
@@ -361,6 +391,11 @@ index 0000000..a3e6321
 +                link["node_id"] = str(node_id)[:16]
 +            self._save()
 +            return {"key": link["key"], "mesh_id": _mesh_id(client_id).hex(), "share_wifi": self._allowed(client_id), "seq": self._state["seq"]}
++
++    def shares(self, client_id):
++        """May this NOMAD follow Atlas to new Wi-Fi networks? None: it has not connected yet, so there is nothing to switch."""
++        with self._cv:
++            return self._allowed(client_id) if client_id in self._state["links"] else None
 +
 +    def set_share(self, client_id, on):
 +        with self._cv:
@@ -1081,6 +1116,21 @@ index 8f7ddd8..89d375d 100644
 +# Runs Atlas's page for a NOMAD handheld (nomad_view.py). Each version works
 +# with one browser build: change tools/install/stages/35-nomad-view.sh with it.
 +playwright==1.66.0
+diff --git a/static/app.compiled.js b/static/app.compiled.js
+index 30e5eeb..2506fc9 100644
+--- a/static/app.compiled.js
++++ b/static/app.compiled.js
+@@ -458,8 +458,8 @@ const RETENTION_CHOICES=[['retention_ai_days','Ray conversations',[[0,'Until I d
+ // Copy text in a browser or inside the Atlas apps' WebView (whose clipboard
+ // API may be unavailable on a self-signed origin): native bridge first.
+ function copyText(text){try{if(window.AtlasAndroid&&window.AtlasAndroid.copyText){window.AtlasAndroid.copyText(text);return Promise.resolve(true);}if(window.AtlasIOS&&window.AtlasIOS.copyText){window.AtlasIOS.copyText(text);return Promise.resolve(true);}}catch(e){}if(navigator.clipboard&&window.isSecureContext){return navigator.clipboard.writeText(text).then(()=>true).catch(()=>legacyCopy(text));}return Promise.resolve(legacyCopy(text));}function legacyCopy(text){try{const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');document.body.removeChild(ta);return ok;}catch(e){return false;}}function LocalDeviceAddressSection(){const[info,setInfo]=useState(null);const[connected,setConnected]=useState(()=>!!(window._atlasSocket&&window._atlasSocket.connected));const[copied,setCopied]=useState('');const[showAll,setShowAll]=useState(false);const load=()=>api.get('/api/device/local').then(d=>{if(d&&d.fqdn)setInfo(d);}).catch(()=>{});useEffect(()=>{load();const onNet=d=>{if(d&&d.fqdn)setInfo(d);};const onClock=c=>{if(c&&c.state)setInfo(p=>p?{...p,clock:c}:p);};const onUp=()=>{setConnected(true);load();};const onDown=()=>setConnected(false);const unsubscribe=onAtlasSocket(sock=>{sock.on('device_network',onNet);sock.on('device_clock',onClock);sock.on('connect',onUp);sock.on('disconnect',onDown);setConnected(!!sock.connected);return()=>{sock.off('device_network',onNet);sock.off('device_clock',onClock);sock.off('connect',onUp);sock.off('disconnect',onDown);};});// Slow safety net in case socket events are unavailable.
+-const iv=setInterval(load,60000);return()=>{clearInterval(iv);unsubscribe();};},[]);const SL={fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};const label={fontSize:11,fontWeight:600,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.06em'};const muted={fontSize:12,color:'var(--text-muted)',lineHeight:1.45};const value={fontSize:14,fontWeight:600,wordBreak:'break-all'};const row={display:'flex',alignItems:'center',gap:10,padding:'9px 0',borderTop:'1px solid var(--border)'};if(!info)return null;const doCopy=text=>copyText(text).then(ok=>{setCopied(ok?text:'');setTimeout(()=>setCopied(''),1800);});const kindLabel={wifi:'Wi-Fi',ethernet:'Ethernet',hotspot:"Atlas's own Wi-Fi",usb:'USB cable',other:'Network'};const primary=(info.ips||[]).find(r=>r.address===info.primary_ip);const others=(info.ips||[]).filter(r=>r.address!==info.primary_ip);const via=window.location.host;return/*#__PURE__*/React.createElement("div",{className:"card",style:{marginBottom:16},"data-section":"local-device-address"},/*#__PURE__*/React.createElement("div",{style:SL},"Local Device Address"),/*#__PURE__*/React.createElement("div",{style:{...row,borderTop:'none',paddingTop:0}},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Device name"),/*#__PURE__*/React.createElement("div",{style:value},info.name))),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Local hostname"),/*#__PURE__*/React.createElement("div",{style:value,"data-testid":"local-hostname"},info.fqdn)),/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>doCopy(info.fqdn),"aria-label":"Copy hostname"},copied===info.fqdn?'Copied':'Copy')),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Current local IP address"),/*#__PURE__*/React.createElement("div",{style:value},info.primary_ip||'—',primary?/*#__PURE__*/React.createElement("span",{style:{...muted,fontWeight:400}}," \xB7 ",kindLabel[primary.kind]||primary.kind):null),others.length>0&&(showAll?others.map(r=>/*#__PURE__*/React.createElement("div",{key:r.iface+r.address,style:muted},r.address," \xB7 ",kindLabel[r.kind]||r.kind)):/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",style:{marginTop:4,padding:'2px 8px'},onClick:()=>setShowAll(true)},"Show ",others.length," more"))),info.primary_ip&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>doCopy(info.primary_ip),"aria-label":"Copy IP address"},copied===info.primary_ip?'Copied':'Copy')),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Connection status"),/*#__PURE__*/React.createElement("div",{style:{...value,display:'flex',alignItems:'center',gap:8}},/*#__PURE__*/React.createElement("span",{style:{width:9,height:9,borderRadius:'50%',background:connected?'var(--accent-green)':'var(--accent-red)',display:'inline-block'}}),connected?'Connected':'Disconnected'),/*#__PURE__*/React.createElement("div",{style:muted},"This screen is connected through ",via,"."))),/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:10}},"Any phone, tablet or computer on the same Wi-Fi can open Atlas at ",/*#__PURE__*/React.createElement("b",null,"https://",info.fqdn)," \u2014 no need to remember the IP address, which your router may change. Most computers and iPhones understand .local names; some Android browsers don't, so use the IP address there (the Atlas app finds Atlas automatically)."),info.conflict&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:8,color:'var(--accent-yellow, #d97706)'}},"Another device on this network is using ",info.hostname,".local, so Atlas is answering at ",info.fqdn," for now. It takes its own name back automatically once the other device leaves."),(info.aliases||[]).filter(a=>a.active).map(a=>/*#__PURE__*/React.createElement("div",{key:a.fqdn,style:{...muted,marginTop:8}},"Also answers to ",a.fqdn," (the old shared address) while no other Atlas uses it.")),info.clock&&info.clock.managed&&!info.clock.verified&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:8}},"Clock: ",info.clock.label,"."));}const BUTTON_STATUS_TEXT={ok:"The Atlas button is working. Hold it for 15 seconds to reset Atlas to factory settings.",wrong_pins:"The Atlas button is plugged into the wrong pins (3/5). Move it to pins 27 and 28.",not_responding:"The Atlas button stopped responding. Unplug it and plug it back in.",absent:"No Atlas button found. Check its cable."};function ConnectedDevicesSection(){const[clients,setClients]=useState(null);const[confirm,setConfirm]=useState(null);const[button,setButton]=useState(null);const load=()=>api.get('/api/pair/clients').then(setClients).catch(()=>setClients([]));useEffect(()=>{load();api.get('/api/device').then(d=>setButton(d&&d.button?d.button.state:null)).catch(()=>{});},[]);const SL={fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};const muted={fontSize:12,color:'var(--text-muted)'};const kindLabel={browser:'Browser',android:'Android app',ios:'iPhone app',tracker:'Location sharing'};const remove=c=>api.del(`/api/pair/clients/${c.id}`).then(()=>{setConfirm(null);if(c.this)window.location.reload();else load();}).catch(()=>setConfirm(null));// The page reconnects as a member afterwards: reload so it stops showing the primary user's prompts.
+-const makePrimary=c=>api.post(`/api/pair/clients/${c.id}/primary`).then(()=>window.location.reload()).catch(()=>{});if(clients===null)return null;const me=clients.find(c=>c.this);const amPrimary=me&&me.role==='owner';return/*#__PURE__*/React.createElement("div",{className:"card",style:{marginBottom:16}},/*#__PURE__*/React.createElement("div",{style:SL},"Connected devices"),/*#__PURE__*/React.createElement("div",{style:{...muted,marginBottom:10}},"Phones and browsers that can use this Atlas. ",amPrimary?"You're the primary user: you allow new devices, and can remove any you don't recognise.":"The primary user allows new devices and can remove them."),clients.map(c=>{const canRemove=amPrimary?!(c.this&&clients.length>1):c.this;return/*#__PURE__*/React.createElement("div",{key:c.id,style:{display:'flex',alignItems:'center',gap:10,padding:'8px 0',borderTop:'1px solid var(--border)',flexWrap:'wrap'}},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:160}},/*#__PURE__*/React.createElement("div",{style:{fontSize:13,fontWeight:600}},c.name,c.this?' (this device)':'',c.role==='owner'&&/*#__PURE__*/React.createElement("span",{style:{marginLeft:8,fontSize:10,fontWeight:700,padding:'2px 6px',borderRadius:6,border:'1px solid var(--border)',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.05em'}},"Primary user")),/*#__PURE__*/React.createElement("div",{style:muted},kindLabel[c.kind]||c.kind,c.last_seen?` · last used ${new Date(c.last_seen*1000).toLocaleDateString()}`:'')),confirm===c.id?/*#__PURE__*/React.createElement(React.Fragment,null,/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>setConfirm(null)},"Keep"),/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",style:{color:'var(--accent-red)'},onClick:()=>remove(c)},"Remove")):/*#__PURE__*/React.createElement(React.Fragment,null,amPrimary&&!c.this&&c.kind!=='tracker'&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>makePrimary(c)},"Make primary"),canRemove&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>setConfirm(c.id)},"Remove")));}),amPrimary&&clients.length>1&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:10}},"To remove this device, make another device the primary user first."),button&&BUTTON_STATUS_TEXT[button]&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:12,paddingTop:10,borderTop:'1px solid var(--border)',color:button==='ok'?'var(--text-muted)':'var(--accent-amber, var(--accent-red))'}},BUTTON_STATUS_TEXT[button]));}function App(){const searchParams=new URLSearchParams(window.location.search);const isAtlasMobileApp=isAtlasMobileClient();const isAtlasMobileAndroid=/AtlasMobileAndroid\//.test(navigator.userAgent);const dashboardTitle='Atlas Control';const initialPage=searchParams.get('page')||'dashboard';const[page,setPage]=useState(initialPage);const[pairRequests,setPairRequests]=useState([]);// Deep-link support: ?page=&tab= seeds the remembered sub-tab once at startup
++const iv=setInterval(load,60000);return()=>{clearInterval(iv);unsubscribe();};},[]);const SL={fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};const label={fontSize:11,fontWeight:600,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.06em'};const muted={fontSize:12,color:'var(--text-muted)',lineHeight:1.45};const value={fontSize:14,fontWeight:600,wordBreak:'break-all'};const row={display:'flex',alignItems:'center',gap:10,padding:'9px 0',borderTop:'1px solid var(--border)'};if(!info)return null;const doCopy=text=>copyText(text).then(ok=>{setCopied(ok?text:'');setTimeout(()=>setCopied(''),1800);});const kindLabel={wifi:'Wi-Fi',ethernet:'Ethernet',hotspot:"Atlas's own Wi-Fi",usb:'USB cable',other:'Network'};const primary=(info.ips||[]).find(r=>r.address===info.primary_ip);const others=(info.ips||[]).filter(r=>r.address!==info.primary_ip);const via=window.location.host;return/*#__PURE__*/React.createElement("div",{className:"card",style:{marginBottom:16},"data-section":"local-device-address"},/*#__PURE__*/React.createElement("div",{style:SL},"Local Device Address"),/*#__PURE__*/React.createElement("div",{style:{...row,borderTop:'none',paddingTop:0}},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Device name"),/*#__PURE__*/React.createElement("div",{style:value},info.name))),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Local hostname"),/*#__PURE__*/React.createElement("div",{style:value,"data-testid":"local-hostname"},info.fqdn)),/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>doCopy(info.fqdn),"aria-label":"Copy hostname"},copied===info.fqdn?'Copied':'Copy')),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Current local IP address"),/*#__PURE__*/React.createElement("div",{style:value},info.primary_ip||'—',primary?/*#__PURE__*/React.createElement("span",{style:{...muted,fontWeight:400}}," \xB7 ",kindLabel[primary.kind]||primary.kind):null),others.length>0&&(showAll?others.map(r=>/*#__PURE__*/React.createElement("div",{key:r.iface+r.address,style:muted},r.address," \xB7 ",kindLabel[r.kind]||r.kind)):/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",style:{marginTop:4,padding:'2px 8px'},onClick:()=>setShowAll(true)},"Show ",others.length," more"))),info.primary_ip&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>doCopy(info.primary_ip),"aria-label":"Copy IP address"},copied===info.primary_ip?'Copied':'Copy')),/*#__PURE__*/React.createElement("div",{style:row},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:0}},/*#__PURE__*/React.createElement("div",{style:label},"Connection status"),/*#__PURE__*/React.createElement("div",{style:{...value,display:'flex',alignItems:'center',gap:8}},/*#__PURE__*/React.createElement("span",{style:{width:9,height:9,borderRadius:'50%',background:connected?'var(--accent-green)':'var(--accent-red)',display:'inline-block'}}),connected?'Connected':'Disconnected'),/*#__PURE__*/React.createElement("div",{style:muted},"This screen is connected through ",via,"."))),/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:10}},"Any phone, tablet or computer on the same Wi-Fi can open Atlas at ",/*#__PURE__*/React.createElement("b",null,"https://",info.fqdn)," \u2014 no need to remember the IP address, which your router may change. Most computers and iPhones understand .local names; some Android browsers don't, so use the IP address there (the Atlas app finds Atlas automatically)."),info.conflict&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:8,color:'var(--accent-yellow, #d97706)'}},"Another device on this network is using ",info.hostname,".local, so Atlas is answering at ",info.fqdn," for now. It takes its own name back automatically once the other device leaves."),(info.aliases||[]).filter(a=>a.active).map(a=>/*#__PURE__*/React.createElement("div",{key:a.fqdn,style:{...muted,marginTop:8}},"Also answers to ",a.fqdn," (the old shared address) while no other Atlas uses it.")),info.clock&&info.clock.managed&&!info.clock.verified&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:8}},"Clock: ",info.clock.label,"."));}const BUTTON_STATUS_TEXT={ok:"The Atlas button is working. Hold it for 15 seconds to reset Atlas to factory settings.",wrong_pins:"The Atlas button is plugged into the wrong pins (3/5). Move it to pins 27 and 28.",not_responding:"The Atlas button stopped responding. Unplug it and plug it back in.",absent:"No Atlas button found. Check its cable."};function ConnectedDevicesSection(){const[clients,setClients]=useState(null);const[confirm,setConfirm]=useState(null);const[button,setButton]=useState(null);const load=()=>api.get('/api/pair/clients').then(setClients).catch(()=>setClients([]));useEffect(()=>{load();api.get('/api/device').then(d=>setButton(d&&d.button?d.button.state:null)).catch(()=>{});},[]);const SL={fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};const muted={fontSize:12,color:'var(--text-muted)'};const kindLabel={browser:'Browser',android:'Android app',ios:'iPhone app',tracker:'Location sharing',nomad:'NOMAD handheld'};const shareWifi=(c,on)=>api.put(`/api/nomad/${c.id}/share`,{share_wifi:on}).then(load).catch(load);const remove=c=>api.del(`/api/pair/clients/${c.id}`).then(()=>{setConfirm(null);if(c.this)window.location.reload();else load();}).catch(()=>setConfirm(null));// The page reconnects as a member afterwards: reload so it stops showing the primary user's prompts.
++const makePrimary=c=>api.post(`/api/pair/clients/${c.id}/primary`).then(()=>window.location.reload()).catch(()=>{});if(clients===null)return null;const me=clients.find(c=>c.this);const amPrimary=me&&me.role==='owner';return/*#__PURE__*/React.createElement("div",{className:"card",style:{marginBottom:16}},/*#__PURE__*/React.createElement("div",{style:SL},"Connected devices"),/*#__PURE__*/React.createElement("div",{style:{...muted,marginBottom:10}},"Phones and browsers that can use this Atlas. ",amPrimary?"You're the primary user: you allow new devices, and can remove any you don't recognise.":"The primary user allows new devices and can remove them."),clients.map(c=>{const canRemove=amPrimary?!(c.this&&clients.length>1):c.this;return/*#__PURE__*/React.createElement("div",{key:c.id,style:{display:'flex',alignItems:'center',gap:10,padding:'8px 0',borderTop:'1px solid var(--border)',flexWrap:'wrap'}},/*#__PURE__*/React.createElement("div",{style:{flex:1,minWidth:160}},/*#__PURE__*/React.createElement("div",{style:{fontSize:13,fontWeight:600}},c.name,c.this?' (this device)':'',c.role==='owner'&&/*#__PURE__*/React.createElement("span",{style:{marginLeft:8,fontSize:10,fontWeight:700,padding:'2px 6px',borderRadius:6,border:'1px solid var(--border)',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.05em'}},"Primary user")),/*#__PURE__*/React.createElement("div",{style:muted},kindLabel[c.kind]||c.kind,c.last_seen?` · last used ${new Date(c.last_seen*1000).toLocaleDateString()}`:''),amPrimary&&c.role!=='owner'&&typeof c.share_wifi==='boolean'&&/*#__PURE__*/React.createElement("label",{style:{display:'flex',alignItems:'center',gap:8,marginTop:6,fontSize:12,cursor:'pointer'}},/*#__PURE__*/React.createElement("input",{type:"checkbox",checked:c.share_wifi,onChange:e=>shareWifi(c,e.target.checked)}),"Follow Atlas to new Wi-Fi networks. Atlas gives it their passwords.")),confirm===c.id?/*#__PURE__*/React.createElement(React.Fragment,null,/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>setConfirm(null)},"Keep"),/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",style:{color:'var(--accent-red)'},onClick:()=>remove(c)},"Remove")):/*#__PURE__*/React.createElement(React.Fragment,null,amPrimary&&!c.this&&c.kind!=='tracker'&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>makePrimary(c)},"Make primary"),canRemove&&/*#__PURE__*/React.createElement("button",{className:"btn btn-sm",onClick:()=>setConfirm(c.id)},"Remove")));}),amPrimary&&clients.length>1&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:10}},"To remove this device, make another device the primary user first."),button&&BUTTON_STATUS_TEXT[button]&&/*#__PURE__*/React.createElement("div",{style:{...muted,marginTop:12,paddingTop:10,borderTop:'1px solid var(--border)',color:button==='ok'?'var(--text-muted)':'var(--accent-amber, var(--accent-red))'}},BUTTON_STATUS_TEXT[button]));}function App(){const searchParams=new URLSearchParams(window.location.search);const isAtlasMobileApp=isAtlasMobileClient();const isAtlasMobileAndroid=/AtlasMobileAndroid\//.test(navigator.userAgent);const dashboardTitle='Atlas Control';const initialPage=searchParams.get('page')||'dashboard';const[page,setPage]=useState(initialPage);const[pairRequests,setPairRequests]=useState([]);// Deep-link support: ?page=&tab= seeds the remembered sub-tab once at startup
+ useState(()=>{const t=searchParams.get('tab');if(t)rememberTab(initialPage,t);return null;});// Let goTab() (quick actions, widget links, map popups) switch top-level pages
+ useEffect(()=>{window._atlasSetPage=setPage;return()=>{delete window._atlasSetPage;};},[]);// Keep the current page in the URL so a refresh restores your place
+ useEffect(()=>{try{const u=new URL(window.location.href);if(page==='dashboard')u.searchParams.delete('page');else u.searchParams.set('page',page);u.searchParams.delete('tab');window.history.replaceState(null,'',u.toString());}catch(e){}},[page]);const[stats,setStats]=useState({});const[nodes,setNodes]=useState([]);const[messages,setMessages]=useState([]);const[alerts,setAlerts]=useState([]);const[device,setDevice]=useState({});const[trackerDevices,setTrackerDevices]=useState([]);const[gpsStatus,setGpsStatus]=useState({connected:false,fix:null});const[appSettings,setAppSettings]=useState({units:'imperial',date_format:'relative',timezone:'auto',show_offline_nodes:'true',node_online_window_h:'2',dashboard_refresh_s:'5',map_default_zoom:'13',battery_alert_pct:'20',node_offline_min:'30',serial_port:'/dev/ttyACM0'});const socketRef=useRef(null);const intervalRef=useRef(null);const[socketConnected,setSocketConnected]=useState(false);// Sidebar personalization from localStorage
 diff --git a/system/bin/atlas-launch b/system/bin/atlas-launch
 index f55ca5c..926dd3d 100755
 --- a/system/bin/atlas-launch
@@ -1225,6 +1275,33 @@ index 0000000..9311e79
 +
 +[Install]
 +WantedBy=atlas-control.service
+diff --git a/templates/index.html b/templates/index.html
+index 4823ad8..4a97f12 100644
+--- a/templates/index.html
++++ b/templates/index.html
+@@ -11557,7 +11557,8 @@ function ConnectedDevicesSection() {
+   }, []);
+   const SL = {fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};
+   const muted = {fontSize:12,color:'var(--text-muted)'};
+-  const kindLabel = { browser: 'Browser', android: 'Android app', ios: 'iPhone app', tracker: 'Location sharing' };
++  const kindLabel = { browser: 'Browser', android: 'Android app', ios: 'iPhone app', tracker: 'Location sharing', nomad: 'NOMAD handheld' };
++  const shareWifi = (c, on) => api.put(`/api/nomad/${c.id}/share`, {share_wifi: on}).then(load).catch(load);
+   const remove = (c) => api.del(`/api/pair/clients/${c.id}`).then(() => {
+     setConfirm(null);
+     if (c.this) window.location.reload(); else load();
+@@ -11585,6 +11586,12 @@ function ConnectedDevicesSection() {
+                   border:'1px solid var(--border)',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.05em'}}>Primary user</span>}
+               </div>
+               <div style={muted}>{kindLabel[c.kind] || c.kind}{c.last_seen ? ` · last used ${new Date(c.last_seen * 1000).toLocaleDateString()}` : ''}</div>
++              {amPrimary && c.role !== 'owner' && typeof c.share_wifi === 'boolean' && (
++                <label style={{display:'flex',alignItems:'center',gap:8,marginTop:6,fontSize:12,cursor:'pointer'}}>
++                  <input type="checkbox" checked={c.share_wifi} onChange={e => shareWifi(c, e.target.checked)}/>
++                  Follow Atlas to new Wi-Fi networks. Atlas gives it their passwords.
++                </label>
++              )}
+             </div>
+             {confirm === c.id ? (
+               <>
 diff --git a/tests/test_installer.py b/tests/test_installer.py
 index d99857e..5b69e29 100644
 --- a/tests/test_installer.py
@@ -1271,10 +1348,10 @@ index d99857e..5b69e29 100644
          self.assertEqual(r.returncode, 1)
 diff --git a/tests/test_nomad_link.py b/tests/test_nomad_link.py
 new file mode 100644
-index 0000000..37e2158
+index 0000000..31d0092
 --- /dev/null
 +++ b/tests/test_nomad_link.py
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,152 @@
 +"""NOMAD handheld link (nomad_link.py): who gets a network, when, and that the mesh answer can't be forged or replayed."""
 +import base64
 +import json
@@ -1390,7 +1467,7 @@ index 0000000..37e2158
 +
 +
 +# ── through the real app: pair, register, follow a switch ────────────────
-+from test_pairing import PairingTestBase  # noqa: E402
++from test_pairing import BASE, ENV, PairingTestBase  # noqa: E402
 +
 +
 +class NomadApiTests(PairingTestBase):
@@ -1405,6 +1482,22 @@ index 0000000..37e2158
 +        net = self.get(f"/api/nomad/next?after={reg['seq']}", headers=h).get_json()["network"]
 +        self.assertEqual((net["ssid"], net["psk"], net["kind"]), ("Cabin WiFi", "hunter2hunter2", 0))
 +        self.assertTrue(self.post("/api/nomad/ack", headers=h, json={"seq": net["seq"]}).get_json()["ok"])
++
++    def test_the_primary_user_lets_a_nomad_follow(self):
++        csrf = {"X-Atlas-CSRF": self.pair_browser()["csrf"]}    # first device = primary user
++        client_id, token = self.app.pairing._issue("NOMAD", "nomad", "test")[:2]
++        row = lambda: next(c for c in self.get("/api/pair/clients").get_json() if c["id"] == client_id)
++        self.assertIsNone(row()["share_wifi"])                 # it has not connected yet
++        nomad = self.app.app.test_client(use_cookies=False)
++        h = {"Authorization": "Bearer " + token}
++        nomad.post("/api/nomad/register", headers=h, json={}, base_url=BASE, environ_base=ENV)
++        self.assertIs(row()["share_wifi"], False)
++        for on in (True, False):
++            r = self.client.put(f"/api/nomad/{client_id}/share", json={"share_wifi": on}, headers=csrf, base_url=BASE, environ_base=ENV)
++            self.assertTrue(r.get_json()["ok"])
++            self.assertIs(row()["share_wifi"], on)
++        r = nomad.put(f"/api/nomad/{client_id}/share", headers=h, json={"share_wifi": True}, base_url=BASE, environ_base=ENV)
++        self.assertEqual(r.status_code, 403)                   # never by itself
 +
 +    def test_other_devices_cannot_read_networks(self):
 +        self.pair_browser()

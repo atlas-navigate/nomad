@@ -74,6 +74,8 @@ static uint32_t idleAt = 0; static bool screenOn = true;
 static Clock wallClock;                                 // used by loop() only
 static std::atomic<uint32_t> atlasTime{0}, netTime{0};  // fresh answers for it
 static RadioConfig *radioCfg;
+static void meshLetGo();                                // the wire into the mesh radio: before a restart or any firmware update
+static void meshTakeBack();                             // when that update did not happen
 #include "wifi_radio.h"
 #include "ble_radio.h"
 
@@ -284,10 +286,14 @@ static void meshWireTask(void *) {
   }
 }
 
-// Runs before every restart.
+// Runs before every restart, and before any chip is written.
 static void meshLetGo() {
   std::lock_guard<std::mutex> g(meshWireLock);
   meshWire.hold();
+}
+static void meshTakeBack() {
+  std::lock_guard<std::mutex> g(meshWireLock);
+  meshWire.resume();
 }
 
 static void meshBegin() {

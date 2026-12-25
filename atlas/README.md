@@ -22,4 +22,4 @@ Chromium's own sandbox is off, because Ubuntu 24.04 does not allow it for this k
 
 `requirements.lock` has the two new packages, PyNaCl and Playwright, with their checksums.
 
-Let a NOMAD follow Atlas (as the primary user): `PUT /api/nomad/<client id>/share` with `{"share_wifi": true}`. The Settings page has no switch for it yet.
+Let a NOMAD follow Atlas: the primary user opens Settings, Connected devices, and turns on **Follow Atlas to new Wi-Fi networks** under that NOMAD. This switch is newer than release 0.1.4. It is in the patch, and comes to an Atlas with the next release. Until then: `PUT /api/nomad/<client id>/share` with `{"share_wifi": true}`.

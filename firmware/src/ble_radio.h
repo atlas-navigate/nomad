@@ -166,7 +166,11 @@ static bool chipFetch(uint8_t *&data, int &size) {
 static void chipTask(void *) {
   uint8_t *data = nullptr;
   int size = 0;
-  bool ok = chipFetch(data, size) && hostedBeginUpdate();
+  bool ok = chipFetch(data, size);
+  if (ok) {
+    meshLetGo();                                        // nobody watches the radio's wire closely while a chip is written
+    ok = hostedBeginUpdate();
+  }
   if (ok) {
     for (int at = 0; ok && at < size; at += 1400) {
       ok = hostedWriteUpdate(data + at, std::min(1400, size - at));
@@ -177,6 +181,9 @@ static void chipTask(void *) {
   }
   free(data);
   chipPercent = ok ? 101 : -2;
+  if (!ok) {
+    meshTakeBack();
+  }
   if (ok) {
     delay(3000);
     ESP.restart();

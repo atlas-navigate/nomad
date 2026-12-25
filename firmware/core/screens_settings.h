@@ -268,7 +268,7 @@ inline void App::drawTime(Gfx &g) {
 inline void App::onBattery(int mv) {
   Load load;
   load.screen = lit;
-  load.atlas = screen == ATLAS && st.atlas == AtlasLink::ONLINE;
+  load.atlas = screen == VIEW;                          // ATLAS's page is streamed only while it is open
   load.brightness = set.brightness;
   power.sample(mv, load, ms);
   int percent = power.present ? power.percent : -1;

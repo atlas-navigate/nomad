@@ -157,5 +157,23 @@ int main() {
     }
     ok(b.st.battery == -1 && b.st.batteryLeft == "No battery", "no battery is said so");
   }
+
+  // ATLAS's page takes more from the battery than NOMAD's own screens, so less time is left while it is open.
+  {
+    float hours[3];
+    const App::Screen on[] = {App::HOME, App::ATLAS, App::VIEW};
+    for (int k = 0; k < 3; k++) {
+      App b(r, m, mesh);
+      b.screen = on[k];
+      b.st.atlas = AtlasLink::ONLINE;
+      for (int i = 0; i < 400; i++) {
+        b.ms += 5000;
+        b.onBattery(3900);
+      }
+      hours[k] = b.power.hoursLeft();
+    }
+    printf("      home %.1f h, ATLAS tab %.1f h, ATLAS's page %.1f h\n", hours[0], hours[1], hours[2]);
+    ok(hours[0] == hours[1] && hours[2] < hours[0] * .9f, "ATLAS's page counts as extra use, its tab does not");
+  }
   return bad != 0;
 }
