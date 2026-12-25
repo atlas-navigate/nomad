@@ -47,13 +47,14 @@ export B
   echo "mesh_echo mesh_echo.cpp"
   echo "link_host link_host.cpp -lcrypto"
   echo "radio_host radio_host.cpp"
+  echo "update_host update_host.cpp -lcrypto"
   [[ -n "$VIEW" ]] && echo "view_host view_host.cpp -lssl -lcrypto -ljpeg"
   echo "sim sim.cpp -lz"
   echo "us_card us_card.cpp -lz"                            # run by card-tools/build_us_card.sh, on the full card
   echo "route_pairs route_pairs.cpp"                       # for compare_routes.py
   for t in test_*.cpp; do
     libs=""
-    [[ $t == test_seal.cpp ]] && libs="-lcrypto"
+    [[ $t == test_seal.cpp || $t == test_update.cpp ]] && libs="-lcrypto"
     [[ $t == test_card.cpp ]] && libs="-pthread"
     echo "${t%.cpp} $t $libs"
   done
@@ -102,6 +103,8 @@ throttle
 run test_mesh "$PYTHON" test_mesh.py "$B/mesh_echo" &
 throttle
 run test_radio "$PYTHON" test_radio.py "$B/radio_host" &
+throttle
+run test_update_e2e "$PYTHON" test_update.py "$B/update_host" &
 throttle
 run sim "$B/sim" "$B/nomad.img" "$B/shots" &
 if [[ -n "$ATLAS" ]]; then

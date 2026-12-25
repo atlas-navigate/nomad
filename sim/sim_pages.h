@@ -118,6 +118,49 @@ struct Pages {                                          // a friend of App, so i
     a.open(App::SETTINGS);
     a.open(s);
   }
+  void updates() {
+    Status keep = a.st;
+    go(App::S_UPDATE);
+    shot("update_no_key");
+    a.onUpdateLook = [] {};
+    a.onUpdateInstall = [] {};
+    a.st.wifiUp = false;
+    shot("update_no_wifi");
+    a.st.wifiUp = true;
+    a.up.step = UpdateNews::LOOKING;
+    shot("update_looking");
+    a.up.step = UpdateNews::IDLE;
+    a.up.looked = true;
+    shot("update_newest");
+    a.up.looked = false;
+    a.up.problem = "GitHub could not be reached. Check that this Wi-Fi has internet.";
+    shot("update_unreachable");
+    a.up.problem.clear();
+    a.up.version = "1.2.0";
+    a.up.notes = "The next turn is shown earlier.\nThe map card is read faster.\nThe Scanner knows more kinds of devices.";
+    all("update_available");
+    a.screen = App::HOME;
+    shot("home_update");
+    go(App::S_UPDATE);
+    a.confirm({"Install version 1.2.0?", "NOMAD downloads it, then restarts. Your settings, messages and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [] {}});
+    shot("update_confirm");
+    a.back();
+    a.st.battery = 12;
+    all("update_battery_low");
+    a.st.battery = 82;
+    a.up.step = UpdateNews::LOADING;
+    a.up.percent = 37;
+    shot("update_loading");
+    a.up.step = UpdateNews::WRITING;
+    shot("update_writing");
+    a.up.step = UpdateNews::DONE;
+    shot("update_done");
+    a.up.step = UpdateNews::IDLE;
+    a.upUndone = "1.2.0";
+    all("update_went_back");
+    a.upUndone.clear();
+    a.st = keep;
+  }
   void run() {
     RadioConfig r(a.mesh);
     radio = a.radio = &r;
@@ -330,6 +373,7 @@ struct Pages {                                          // a friend of App, so i
     shot("time");
     go(App::S_BATTERY);
     shot("battery");
+    updates();
     go(App::S_ABOUT);
     all("about");
     a.open(App::S_LICENSES);

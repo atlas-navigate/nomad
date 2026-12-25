@@ -10,8 +10,9 @@ inline void App::drawSettings(Gfx &g) {
   row(g, "Display", std::to_string(set.brightness) + "%", [this] { open(S_DISPLAY); });
   row(g, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, [this] { open(S_TIME); });
   row(g, "Battery", batteryText(), [this] { open(S_BATTERY); });
-  row(g, "Wi-Fi and Bluetooth chip", chipOld(st.wifiChip, st.wifiChipNew) ? "Update" : "", [this] { open(S_CHIP); });
-  row(g, "About NOMAD", std::string("Version ") + NOMAD_VERSION, [this] { open(S_ABOUT); });
+  row(g, "Wi-Fi and Bluetooth chip", olderVersion(st.wifiChip, st.wifiChipNew) ? "Update" : "", [this] { open(S_CHIP); });
+  row(g, "Software update", up.running() ? "Updating" : up.version.empty() ? "" : "Version " + up.version, [this] { open(S_UPDATE); });
+  row(g, "About NOMAD", "Version " NOMAD_VERSION, [this] { open(S_ABOUT); });
   row(g, "Reset", "", [this] { open(S_RESET); });
   endPage(g);
 }
@@ -325,6 +326,81 @@ inline void App::drawBattery(Gfx &g) {
     ask(e);
   });
   note(g, "NOMAD can only measure the battery's voltage, so these are estimates. They get better after the battery has been used from full to nearly empty once.", DIM, F13);
+  endPage(g);
+}
+
+// ---------------------------------------------------------------- new versions of NOMAD
+inline std::string App::updateBlocked() const {
+  if (nav.active) {
+    return "Stop navigating first. NOMAD restarts to update.";
+  }
+  if (radio && radio->busy()) {
+    return "Wait until the mesh radio's settings are saved.";
+  }
+  if (st.chipUpdate >= 0) {
+    return "Wait until the Wi-Fi and Bluetooth chip is updated.";
+  }
+  if (st.battery >= 0 && st.battery < 30 && !st.charging) {
+    return "Charge NOMAD first. An update needs at least 30%, or a charger.";
+  }
+  return "";
+}
+inline void App::drawUpdate(Gfx &g) {
+  page(g, "Software update");
+  row(g, "This version", NOMAD_VERSION);
+  if (!onUpdateLook) {
+    note(g, "This copy of NOMAD was built without a release key, so it can't update itself. Load a released version over USB once. After that, updates come over Wi-Fi.");
+    endPage(g);
+    return;
+  }
+  if (up.step == UpdateNews::DONE) {
+    row(g, "New version", up.version);
+    note(g, nav.active ? "Installed. NOMAD restarts when you stop navigating." : "Installed. NOMAD restarts now.", GREEN);
+  } else if (up.running()) {
+    row(g, "New version", up.version);
+    note(g, (up.step == UpdateNews::LOADING ? "Downloading: " : "Installing: ") + std::to_string(up.percent) + "%", ORANGE);
+    note(g, up.step == UpdateNews::LOADING ? "You can go on using NOMAD." : "Don't switch NOMAD off.");
+  } else {
+    if (!upUndone.empty()) {
+      warning(g, "Version " + upUndone + " did not start properly, so NOMAD went back to this one.");
+    }
+    if (!up.problem.empty()) {
+      warning(g, up.problem);
+    }
+    if (!up.version.empty()) {
+      row(g, "New version", up.version);
+      for (size_t at = 0; at < up.notes.size();) {
+        size_t end = std::min(up.notes.find('\n', at), up.notes.size());
+        note(g, up.notes.substr(at, end - at));
+        at = end + 1;
+      }
+      std::string no = updateBlocked();
+      if (!st.wifiUp) {
+        no = "Connect to a Wi-Fi network with internet first.";
+      }
+      if (!no.empty()) {
+        note(g, no, ORANGE);
+      } else {
+        bigButton(g, "Install", ORANGE, 0x10171F, [this] {
+          confirm({"Install version " + up.version + "?", "NOMAD downloads it, then restarts. Your settings, messages and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [this] {
+            if (updateBlocked().empty() && !up.running() && !up.version.empty()) {
+              onUpdateInstall();
+            }
+          }});
+        });
+      }
+    } else if (up.step == UpdateNews::LOOKING) {
+      note(g, "Looking...");
+    } else if (!st.wifiUp) {
+      note(g, "Connect to a Wi-Fi network with internet. NOMAD then looks for a new version by itself, once a day.");
+    } else if (up.looked) {
+      note(g, "This is the newest version.", GREEN);
+    }
+    if (st.wifiUp && up.step == UpdateNews::IDLE) {
+      bigButton(g, "Look now", LINE, TXT, [this] { onUpdateLook(); });
+    }
+    note(g, "New versions come from NOMAD's page on GitHub. NOMAD only installs one that is signed by its makers.", DIM, F13);
+  }
   endPage(g);
 }
 inline void App::drawAbout(Gfx &g) {

@@ -12,6 +12,7 @@
 #include "radio_config.h"
 #include "scanner.h"
 #include "tilemap.h"
+#include "update.h"
 #include "wifi_manager.h"
 namespace nomad {
 struct Status { int battery = 100; bool charging = false; bool sdOk = true, mapOk = true, roadsOk = true; AtlasLink::State atlas = AtlasLink::UNPAIRED; std::string atlasName, atlasHost, atlasWifi, pairCode; bool hour24 = false; bool radioOk = true;
@@ -25,18 +26,21 @@ struct Choices {
   bool openAtlas = true;                                // show ATLAS as soon as it is connected
   bool atlasTold = false;                               // the person has read whose radio ATLAS's page uses
 };
-constexpr const char *NOMAD_VERSION = "1.0";
 class App {
  public:
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
   Battery power; bool lit = true; std::function<void()> onBatteryLow, onBatteryEmpty;       // lit: the screen is on
   Scanner scan; std::function<void()> onChipUpdate;
+  UpdateNews up;                                        // a new version of NOMAD: what its task said last
+  std::string upUndone;                                 // the version that did not start properly, after NOMAD went back
+  std::function<void()> onUpdateLook, onUpdateInstall;  // empty: this build has no release key
+  std::string updateBlocked() const;                    // why not now, or nothing
   AtlasView *view_ = nullptr;
   int viewPainted = 0;                                  // how many rows of ATLAS's picture are in this screen buffer
   bool finger(int x, int y, bool down);
@@ -336,7 +340,6 @@ class App {
   // ---- scanner
   int filter_ = 0;
   void scanTick();
-  static bool chipOld(const std::string &has, const std::string &wants);
   static std::string since(int s);
   bool scanProblem(Gfx &g);
   void drawScan(Gfx &g);
@@ -385,6 +388,7 @@ class App {
   void drawAbout(Gfx &g);
   void drawLicenses(Gfx &g);
   void drawReset(Gfx &g);
+  void drawUpdate(Gfx &g);
 
   // ---- in screens_radio.h
   int chan_ = 0, section_ = 0;

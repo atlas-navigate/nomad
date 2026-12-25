@@ -2,13 +2,14 @@
 // docs/BRINGUP.md explains each line. Never a password, a token, a key, a position or a message.
 #pragma once
 static void reportStart(bool card) {
-  Serial.printf("\nNOMAD %s, chip revision %d.%d, built for %s\n", nomad::NOMAD_VERSION, ESP.getChipRevision() / 100, ESP.getChipRevision() % 100,
+  Serial.printf("\nNOMAD %s, chip revision %d.%d, built for %s\n", NOMAD_VERSION, ESP.getChipRevision() / 100, ESP.getChipRevision() % 100,
 #if CONFIG_ESP32P4_REV_MIN_FULL >= 300
                 "revision 3 and newer"
 #else
                 "older chips"
 #endif
   );
+  Serial.printf("program: %s, slot %s, %s\n", PROGRAM, esp_ota_get_running_partition()->label, updateOnTrial() ? "ON TRIAL: it goes back unless it runs for a minute" : "kept");
   Serial.printf("memory:  %u KB fast, %u KB large\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024));
   Serial.printf("screen:  %s\n", board_p4_get_framebuffer() ? "ok" : "FAILED");
   Serial.printf("card:    %s\n", card ? "ok" : "none, or not a NOMAD card");

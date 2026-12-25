@@ -88,6 +88,9 @@ inline void App::drawHome(Gfx &g) {
   if (radio && radio->powerBad()) {
     card("Mesh radio", "Power needs fixing", ORANGE, [this] { open(S_RADIO); });
   }
+  if (!nav.active && ((!up.version.empty() && up.version != upUndone) || up.running())) {
+    card("Software", up.running() ? "Updating" : "Update available", ORANGE, [this] { open(S_UPDATE); });
+  }
   struct Tile { const char *name; int icon; };
   static const Tile TILES[] = {{"Calculator", 12}, {"Scanner", 13}, {"GPS and compass", 6}, {"Settings", 14}};
   int top = std::max(y + 4, bar_ - 2 * 128 - 8), h = (bar_ - 8 - top - 8) / 2;

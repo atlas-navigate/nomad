@@ -77,6 +77,7 @@ static RadioConfig *radioCfg;
 static void meshLetGo();                                // the wire into the mesh radio: before a restart or any firmware update
 static void meshTakeBack();                             // when that update did not happen
 #include "wifi_radio.h"
+#include "updater.h"
 #include "ble_radio.h"
 
 // ---------------------------------------------------------------- HTTPS with ATLAS's pinned key
@@ -352,6 +353,7 @@ void setup() {
   app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
+  updateBegin();
   reportStart(card);
   meshBegin();                                          // meshc connects when the radio's line comes up
   GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();
@@ -411,6 +413,7 @@ void loop() {
   app->st.timeFrom = wallClock.from();
   { static uint32_t minute = 0; if (app->now / 60 != minute) minute = app->now / 60, app->dirty = true; }       // the clock on the screen
   wifiNews(ms);
+  updateNews(ms);
   scanNews(app->scan, ms);
   while ((n = MeshPort.available()) > 0) { n = MeshPort.read(b, std::min(n, 256)); meshc.feed(b, n, app->now); }
   meshPowerChanged();

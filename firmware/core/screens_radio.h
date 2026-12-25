@@ -84,6 +84,10 @@ inline void App::saveBar(Gfx &g) {                      // shown while something
   });
 }
 inline void App::startSave() {
+  if (up.step == UpdateNews::WRITING || up.step == UpdateNews::DONE) {
+    toast("Wait until NOMAD is updated");
+    return;
+  }
   radio->save(ms);
   radioStep_ = 255;
   if (screen != S_SAVE) {

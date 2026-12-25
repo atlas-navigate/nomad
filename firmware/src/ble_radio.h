@@ -136,50 +136,27 @@ static void scanNews(nomad::Scanner &s, uint32_t ms) {  // from loop()
 
 // ---------------------------------------------------------------- the C6's own software. Only after Update and a second yes on the screen.
 // Arduino's updateEspHostedSlave() doesn't check who it downloads from. This does, and has all of it before the chip is touched.
-static bool chipFetch(uint8_t *&data, int &size) {
-  esp_http_client_config_t c = {};
-  c.url = hostedGetUpdateURL();
-  c.crt_bundle_attach = esp_crt_bundle_attach;
-  c.timeout_ms = 20000;
-  c.disable_auto_redirect = true;
-  esp_http_client_handle_t http = esp_http_client_init(&c);
-  if (!http) {
-    return false;
-  }
-  bool ok = false;
-  if (esp_http_client_open(http, 0) == ESP_OK) {
-    size = esp_http_client_fetch_headers(http);
-    if (esp_http_client_get_status_code(http) == 200 && size > 200000 && size < 4000000) {
-      data = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-      int have = 0, n = 0;
-      while (data && have < size && (n = esp_http_client_read(http, (char *)data + have, std::min(4096, size - have))) > 0) {
-        have += n;
-        chipPercent = int(have * 50LL / size);
-      }
-      ok = data && have == size && data[0] == 0xE9 && data[12] == 13 && data[13] == 0;                          // an ESP32 program, made for a C6 (chip number 13)
-    }
-    esp_http_client_close(http);
-  }
-  esp_http_client_cleanup(http);
-  return ok;
+static bool chipFetch(nomad::WebFile &f) {
+  bool ok = nomad::webFile(webGet, hostedGetUpdateURL(), 200000, 4000000, webAlloc, [](int percent) { chipPercent = percent / 2; }, f);
+  return ok && f.data[0] == 0xE9 && f.data[12] == 13 && f.data[13] == 0;        // an ESP32 program, made for a C6 (chip number 13)
 }
 static void chipTask(void *) {
-  uint8_t *data = nullptr;
-  int size = 0;
-  bool ok = chipFetch(data, size);
+  nomad::WebFile f;
+  bool ok = chipFetch(f);
+  int size = f.size;
   if (ok) {
     meshLetGo();                                        // nobody watches the radio's wire closely while a chip is written
     ok = hostedBeginUpdate();
   }
   if (ok) {
     for (int at = 0; ok && at < size; at += 1400) {
-      ok = hostedWriteUpdate(data + at, std::min(1400, size - at));
+      ok = hostedWriteUpdate(f.data + at, std::min(1400, size - at));
       chipPercent = 50 + int(at * 50LL / size);
     }
     ok = hostedEndUpdate() && ok;                       // the C6 checks the whole program here, and keeps the old one if it is damaged
     ok = ok && hostedActivateUpdate();
   }
-  free(data);
+  free(f.data);
   chipPercent = ok ? 101 : -2;
   if (!ok) {
     meshTakeBack();

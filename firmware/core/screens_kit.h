@@ -246,6 +246,7 @@ inline void App::drawMore(Gfx &g) {
     case SCAN_ITEM: drawScanItem(g); break;
     case SCAN_HELP: drawScanHelp(g); break;
     case S_CHIP: drawChip(g); break;
+    case S_UPDATE: drawUpdate(g); break;
     case ENTRY: drawEntry(g); break;
     case CHOOSE: drawChoose(g); break;
     case CONFIRM: drawConfirm(g); break;

@@ -27,18 +27,11 @@ inline std::string App::since(int s) {
   }
   return s < 86400 ? std::to_string(s / 3600) + " h ago" : std::to_string(s / 86400) + (s < 172800 ? " day ago" : " days ago");
 }
-inline bool App::chipOld(const std::string &has, const std::string &wants) {
-  int a[3] = {}, b[3] = {};
-  if (sscanf(has.c_str(), "%d.%d.%d", a, a + 1, a + 2) != 3 || sscanf(wants.c_str(), "%d.%d.%d", b, b + 1, b + 2) != 3) {
-    return false;
-  }
-  return std::lexicographical_compare(a, a + 3, b, b + 3);
-}
 inline bool App::scanProblem(Gfx &g) {                  // Bluetooth is not there: say why
   if (!scan.hal.bluetoothState || scan.hal.bluetoothState() != 2) {
     return false;
   }
-  if (chipOld(st.wifiChip, st.wifiChipNew)) {
+  if (olderVersion(st.wifiChip, st.wifiChipNew)) {
     warning(g, "Bluetooth did not start. The Wi-Fi and Bluetooth chip has old software.");
     bigButton(g, "See the update", ORANGE, 0x10171F, [this] { open(S_CHIP); });
   } else {
@@ -253,7 +246,7 @@ inline void App::drawScanHelp(Gfx &g) {
 // ---------------------------------------------------------------- the ESP32-C6
 inline void App::drawChip(Gfx &g) {
   page(g, "Wi-Fi and Bluetooth chip");
-  bool old = chipOld(st.wifiChip, st.wifiChipNew);
+  bool old = olderVersion(st.wifiChip, st.wifiChipNew);
   row(g, "Its software", st.wifiChip.empty() ? "Not known yet" : st.wifiChip);
   row(g, "NOMAD is made for", st.wifiChipNew.empty() ? "-" : st.wifiChipNew);
   if (st.chipUpdate == 101) {
@@ -268,6 +261,8 @@ inline void App::drawChip(Gfx &g) {
       note(g, st.wifiChip.empty() ? "NOMAD could not read it. Switch NOMAD off and on." : "No update is needed.");
     } else if (!st.wifiUp) {
       note(g, "It needs an update. Connect to a Wi-Fi network with internet first.", ORANGE);
+    } else if (up.running()) {
+      note(g, "It needs an update. Wait until NOMAD's own update is done.", ORANGE);
     } else {
       note(g, "It needs an update. NOMAD downloads it from Espressif, the maker of the chip.");
       bigButton(g, "Update", ORANGE, 0x10171F, [this] {

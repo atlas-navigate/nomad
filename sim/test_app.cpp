@@ -175,5 +175,29 @@ int main() {
     printf("      home %.1f h, ATLAS tab %.1f h, ATLAS's page %.1f h\n", hours[0], hours[1], hours[2]);
     ok(hours[0] == hours[1] && hours[2] < hours[0] * .9f, "ATLAS's page counts as extra use, its tab does not");
   }
+
+  // When NOMAD may update itself.
+  {
+    App b(r, m, mesh);
+    auto may = [&](int battery, bool charging) {
+      b.st.battery = battery;
+      b.st.charging = charging;
+      return b.updateBlocked().empty();
+    };
+    ok(may(30, false) && !may(29, false) && may(5, true) && may(-1, false), "an update needs 30% battery, a charger, or USB power without a battery");
+    b.st.battery = 90;
+    b.nav.active = true;
+    bool navigating = b.updateBlocked().empty();
+    b.nav.active = false;
+    RadioConfig radio(mesh);
+    b.radio = &radio;
+    radio.step = RadioConfig::RESTARTING;
+    bool saving = b.updateBlocked().empty();
+    radio.step = RadioConfig::IDLE;
+    b.st.chipUpdate = 40;
+    bool chip = b.updateBlocked().empty();
+    b.st.chipUpdate = -1;
+    ok(!navigating && !saving && !chip && b.updateBlocked().empty(), "and never during navigation, while the radio is saved, or during the other chip's update");
+  }
   return bad != 0;
 }
