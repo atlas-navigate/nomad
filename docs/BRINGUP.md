@@ -167,6 +167,28 @@ Later, when ATLAS is within reach: see [LATER.md](LATER.md). Pairing and the Wi-
 
 The picture decoder has never run. If colors on ATLAS's screen are swapped, change `JPEG_DEC_RGB_ELEMENT_ORDER_BGR` to `..._RGB` in `firmware/src/atlas_screen.h`.
 
-## 14. Leave it running
+## 14. ATAK
+
+Needs a phone with ATAK on the same Wi-Fi. A TAK Server is optional.
+
+1. The status line says `atak: off`. Note both `free` numbers.
+2. Settings, ATAK: switch **ATAK on this Wi-Fi** on. The status line changes to `on this wifi`, and the ATAK phone shows NOMAD's callsign within a minute. NOMAD shows the phone on its map and in People.
+3. Write both ways: to everyone, and privately. NOMAD's private message must become **Delivered**. Some Wi-Fi routers do not pass these broadcasts on (often called "AP isolation" or "guest network"): try a phone's hotspot before you look for a fault in NOMAD.
+4. Start and cancel an emergency in ATAK, after telling everybody who can see it. NOMAD's screen must light up.
+5. TAK Server: connect, and compare the fingerprint. **Time the sign-in:** NOMAD makes its own key, and this has never been measured on the chip. The map must stay usable meanwhile.
+6. When the server is connected, note both `free` numbers again. The fast memory must not keep falling.
+7. Switch the Wi-Fi router off and on. Both ways must come back by themselves.
+
+## 15. An update over Wi-Fi
+
+Only possible after `tools/release.sh key`, a build with that key loaded over USB, and a published release with a higher version.
+
+1. The `program:` line at the start says which slot is used. Note it.
+2. Settings, Software update: install. The status line must show `wire GPIO... let go` while it writes.
+3. After the restart, `program:` shows the other slot and `ON TRIAL`. Do not touch it for a minute. After another restart it says `kept`.
+4. Settings, messages and the map must still be there.
+5. **The way back, on purpose:** install once more, and pull the USB plug within the first minute after the restart. When power returns, the old version must start, and Settings, Software update must say that the new one did not start properly.
+
+## 16. Leave it running
 
 Overnight, on USB, with everything connected. In the morning, the seconds in the status line show that it never restarted, and both `free` numbers should be about what they were after the first minute.

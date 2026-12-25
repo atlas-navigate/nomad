@@ -1,6 +1,6 @@
 # NOMAD
 
-A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with no internet, no phone network and no PC. When an [Atlas](https://github.com/atlas-navigate/atlas-control) is near, NOMAD connects to it and shows its screen too.
+A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with no internet, no phone network and no PC. When an [Atlas](https://github.com/atlas-navigate/atlas-control) is near, NOMAD connects to it and shows its screen too. With Wi-Fi, it also works with [ATAK](#atak) teams and [updates itself](#updating-later).
 
 > **Status, December 2026:** the software is complete and tested on a PC. **It has not run on the real board yet.** See [what has been tested](#what-has-been-tested).
 
@@ -13,7 +13,7 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 
 <sub>All pictures are drawn by NOMAD's real screen code on a PC, with made-up people and networks. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
-- [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [Atlas](#atlas), [Scanner](#scanner), [calculator](#calculator), [settings](#settings)
+- [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [Atlas](#atlas), [ATAK](#atak), [Scanner](#scanner), [calculator](#calculator), [settings](#settings)
 - [Deploy it: firmware, radio and map card](#deploy-it)
 - [What has been tested](#what-has-been-tested)
 - [What is in this folder](#what-is-in-this-folder)
@@ -76,6 +76,28 @@ From then on NOMAD finds that Atlas by itself, also after it moves to another Wi
 
 This needs an Atlas with [NOMAD support](atlas/README.md), which came with [release 0.1.4](https://github.com/atlas-navigate/atlas-control/releases/tag/v0.1.4). It has not been tried on a real Atlas yet.
 
+### ATAK
+
+<table><tr>
+<td align="center"><img src="screens/atak_map.png" width="200" alt="Map with ATAK people in their team colors"><br><sub>Their people on your map</sub></td>
+<td align="center"><img src="screens/atak_people.png" width="200" alt="People list with TAK marks and one emergency"><br><sub>People</sub></td>
+<td align="center"><img src="screens/atak_chat.png" width="200" alt="Private conversation with somebody on ATAK"><br><sub>A conversation</sub></td>
+<td align="center"><img src="screens/atak_connected.png" width="200" alt="ATAK settings page"><br><sub>Settings, ATAK</sub></td>
+</tr></table>
+
+NOMAD can join a team that uses ATAK, the Team Awareness Kit. You see each other on the map in your team colors and write to each other, and an emergency alert from ATAK lights NOMAD's screen. It is off until you switch it on under **Settings, ATAK**. There are two ways, and you can use both:
+
+- **TAK Server:** tap **Connect to a TAK Server** and type its address, your user name and your password. The password is used once and not saved: NOMAD gets its own certificate, and the connection is always encrypted. If NOMAD can't check the server by itself, it shows the server's fingerprint and asks **before** it sends the password. Compare it with what the server's owner tells you.
+- **ATAK on this Wi-Fi:** finds ATAK phones on the same Wi-Fi without a server. This way has no encryption of its own: **everyone on that Wi-Fi can see your name, position and messages.**
+
+Set your callsign, team color and role on the same page. With **Share my position** off, others see your name but not where you are.
+
+- What you write to somebody marked **TAK** never goes over the mesh radio, and mesh messages never go to ATAK.
+- The server must hand out certificates itself (enrollment, ports 8446 and 8089). One that only gives you a data package file does not work.
+- ATAK's markers, routes, drawings, files and video are not shown.
+
+It has not been tried with a real ATAK phone yet.
+
 ### Scanner
 
 <table><tr>
@@ -112,6 +134,7 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 - **Mesh radio:** your name, region, channels and the rest. Tap **Save to the radio**: the radio restarts, and NOMAD reads everything back to check it. Every radio on your mesh needs the same region, speed and channel key. Settings that would cut the radio off are locked.
 - **Transmit power stays between 1 and 22 dBm**, because of the mesh switch.
 - **Battery:** charge and time left are estimates from the voltage. They get better after the battery has been used from full to nearly empty once.
+- **Software update** shows the version NOMAD has and installs a newer one: see [Updating later](#updating-later).
 - **Reset** erases what NOMAD saved. It does not touch the mesh radio or the map card.
 
 ## Deploy it
@@ -261,7 +284,11 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
 
 ### Updating later
 
-- **Firmware, keeping your settings:** load only the program, with [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html). The ready-to-load files erase the settings.
+- **NOMAD's software, over Wi-Fi:** join a Wi-Fi network with internet. NOMAD looks for a new release here on GitHub when it connects, then once a day, and shows **Update available** on Home. Tap it, read what is new, and tap **Install**. Nothing installs by itself. Your settings, messages and the map stay.
+
+  NOMAD only accepts a version that is signed with this project's key and is newer than its own. If the new version does not start properly and run for a minute, the old one comes back by itself. It needs a charger, or a battery with at least 30%, and it does not start during directions.
+
+- **Over USB:** needed once, for the first version with the project's key in it. A NOMAD without it says so under Settings, Software update. The ready-to-load files work too, but they erase the settings. **The ones in this folder were built before the key existed.** To keep those, use [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html):
 
   ```bash
   git pull
@@ -272,9 +299,19 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
 
 - **Map:** make a new image and write the card again. Your settings and messages are not on the card. To use newer data, first move the folders `work/osm` and `work/us` away, because finished steps are not repeated.
 
+### Publishing a new version
+
+For whoever looks after this project. Releases are made and signed on your own PC, and the private key never leaves it.
+
+1. **Once:** run `tools/release.sh key` and choose a passphrase. It keeps the private key in `~/nomad-keys/` and puts the public half in `firmware/core/release_key.h`. Commit that file. **Keep a copy of the key and the passphrase somewhere safe:** without them, no NOMAD can ever be updated over Wi-Fi again.
+2. Raise `NOMAD_VERSION` in `firmware/core/update.h`, commit and push.
+3. Write what is new in a text file, in a few plain lines. NOMAD shows them.
+4. `tools/release.sh try NOTES.txt` tests, builds and signs, and uploads nothing.
+5. `tools/release.sh publish NOTES.txt` does the same, uploads a draft, downloads and checks it, and asks before it becomes public.
+
 ## What has been tested
 
-As of 22 December 2026.
+As of 25 December 2026.
 
 ### Tested on a PC
 
@@ -291,9 +328,12 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Wi-Fi, clock, battery, calculator, compass, Scanner | Simulated networks, discharge curves, sensors and radio packets |
 | Message sealing | RFC 8439, and random messages against OpenSSL |
 | Link with ATLAS | Against the real ATLAS app: changed Wi-Fi, changed address, an impostor |
-| ATLAS's screen on NOMAD | The real ATLAS app, nginx and browser: 30 pictures per second, 109 to 177 ms from touch to picture, back on NOMAD in under 2 s when ATLAS disappears |
+| ATLAS's screen on NOMAD | The real ATLAS app, nginx and browser: 29 pictures per second, 109 to 205 ms from touch to picture, back on NOMAD in under 2 s when ATLAS disappears |
+| Updates over Wi-Fi | The real release script with a throwaway key, NOMAD's real updater, and a web server that redirects like GitHub. A changed file, another key, an older version, the other chip's file and a broken download are all refused before anything is written |
+| ATAK, same Wi-Fi | Two copies of NOMAD's code and a pretend ATAK phone on a network of their own. Messages compared both ways with [takproto](https://github.com/snstac/takproto). 100,000 broken messages under a memory checker |
+| ATAK, TAK Server | Two copies of NOMAD's code on [OpenTAKServer](https://github.com/brian7704/OpenTAKServer) 1.8.4: sign-in, positions, messages, receipts, and somebody leaving. Also on a server of our own that plays tricks: another server in its place, a wrong authority, 3,000 people at once, a certificate that runs out. Repeat the first with `python3 sim/test_tak.py work/test/tak_host ots` (needs podman) |
 | ATLAS's own tests | The same 7 fail on this PC with and without the patch. Installer and migration tests pass in Ubuntu 24.04 |
-| Screens | About 140 pictures, each looked at. Everything that can be tapped is at least 48 pixels |
+| Screens | About 180 pictures, each looked at. Everything that can be tapped is at least 48 pixels |
 | Firmware | Builds for both chip versions |
 
 ### Tested on the board
@@ -306,6 +346,8 @@ Nothing yet.
 - Speed and memory on the real chip, and how long a route takes from a real card.
 - Whether a little current leaks into the Heltec while it is off, and what NOMAD draws.
 - Battery percentage and time left on a real battery.
+- An update over Wi-Fi and the way back from a bad one, on the real chip and from the real GitHub.
+- A real ATAK phone, and the TAK Server that the US government publishes.
 - The update of the Wi-Fi and Bluetooth chip, and drones that use long-range Bluetooth.
 - ATLAS's screen on a real Jetson: speed, memory, and its effect on Ray. See [docs/LATER.md](docs/LATER.md).
 
@@ -318,13 +360,14 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 | `case/` | STL files, print set (3MF) and the assembly (STEP) |
 | `renders/`, `screens/` | Pictures of the phone, and its real screens drawn by the firmware code |
 | `hardware/` | Wiring schematic (PDF, SVG) and parts list (CSV) |
-| `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, screens. Tested on a PC |
+| `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, ATAK, updates, screens. Tested on a PC |
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
 | `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |
 | `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 28 GB |
 | `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [what is left to do](docs/LATER.md) |
 | `atlas/` | Patch for Atlas Control: the link with NOMAD, and ATLAS's own screen on NOMAD |
+| `tools/` | Makes, signs and publishes a new version |
 | `sim/` | Simulator and tests: `sim/run_all.sh region.osm.pbf [patched-atlas-folder]` |
 
 ## Licences of what this uses

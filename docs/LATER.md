@@ -1,6 +1,6 @@
 # What is left to do
 
-As of 22 December 2026. The software is finished and tested on a PC. What is left needs the hardware, an ATLAS, or a decision.
+As of 25 December 2026. The software is finished and tested on a PC. What is left needs the hardware, an ATLAS, or a decision.
 
 ## On the board
 
@@ -11,6 +11,13 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 - [ ] Add one part at a time: map card, GPS, compass, Heltec, then Wi-Fi and Bluetooth. Measure the wire to the Heltec before connecting it.
 - [ ] Measure speed, memory and power use, and fix what turns up.
 
+## Updates and ATAK
+
+- [ ] Make the signing key: `tools/release.sh key` asks you for a passphrase. Keep a copy of both. Then commit `firmware/core/release_key.h` and build again. **Do this before the first NOMAD is loaded for real:** one that is built without the key can only be updated over USB.
+- [ ] Push, and publish the first release: `tools/release.sh publish NOTES.txt`. NOMADs see nothing until then.
+- [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
+- [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (branch `nomad-wifi-switch`). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
+
 ## When ATLAS (the Jetson) is within reach
 
 Nothing has been installed on it. **Ask the owner before connecting or installing anything.**
@@ -18,10 +25,10 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 - [ ] Run a separate test copy of the `nomad-link` branch beside the live ATLAS, without replacing it.
 - [ ] Measure with Ray running, and stop if a target is missed:
 
-  | Target | On a PC, 22 December 2026 |
+  | Target | On a PC, 25 December 2026 |
   |---|---|
-  | At least 8 pictures per second while scrolling | 30 |
-  | Under 250 ms from touch to picture | 109 to 177 ms |
+  | At least 8 pictures per second while scrolling | 29 |
+  | Under 250 ms from touch to picture | 109 to 205 ms |
   | Under 700 MB of memory | about 460 MB |
   | Ray no more than 10% slower | not measured |
 
