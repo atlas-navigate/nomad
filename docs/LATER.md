@@ -15,9 +15,10 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 
 - [x] Make the signing key, commit its public half and build again. Done on 25 December 2026: the ready-to-load files have it.
 - [ ] Keep a copy of `~/nomad-keys/release.pem` and its passphrase away from this PC. Without them, no NOMAD can be updated over Wi-Fi again.
-- [ ] Push, and publish the first release: `tools/release.sh publish NOTES.txt`. NOMADs see nothing until then.
+- [x] Publish the first release. Version 1.1.0 is on GitHub since 25 December 2026.
+- [ ] Publish version 1.1.1, which warns when the battery voltage is too high: `tools/release.sh publish NOTES.txt`. NOMADs see it only then.
 - [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
-- [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (branch `nomad-wifi-switch`). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
+- [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (it is in Atlas's `main`, but newer than 0.1.4). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
 
 ## When ATLAS (the Jetson) is within reach
 

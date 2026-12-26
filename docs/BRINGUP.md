@@ -162,7 +162,7 @@ Then send a message to a second Meshtastic radio, and one back.
 ## 11. Battery reading, still without a battery
 
 1. Home should say **No battery**. The status line shows the voltage NOMAD reads. Note it: with USB only, the board's charger may put a voltage there, and then NOMAD could show a percentage.
-   **More than 4400 mV is too high.** Unplug USB, note the number, and don't connect a battery until the cause is known. Versions newer than 1.1.0 say **Voltage too high** on the screen. Version 1.1.0 only says No battery, so look at the number. NOMAD can only warn: it can't switch the charger off.
+   **More than 4400 mV is too high.** Unplug USB, note the number, and don't connect a battery until the cause is known. NOMAD says **Voltage too high** on the screen. Version 1.1.0 only says No battery, so look at the number there. NOMAD can only warn: it can't switch the charger off.
 2. If you have a USB power meter, note the current with the screen on, with it off, with the mesh radio on, and while it sends. NOMAD's time-left estimate needs these numbers.
 
 ## 12. Routes and directions
@@ -193,6 +193,8 @@ Needs a phone with ATAK on the same Wi-Fi. A TAK Server is optional.
 ## 15. An update over Wi-Fi
 
 Needs a published release with a higher version than the one on NOMAD. The ready-to-load files have the project's key, so they can update themselves.
+
+If NOMAD already has the newest version, go back to an older one first: load the USB file from [release 1.1.0](https://github.com/atlas-navigate/nomad/releases/tag/v1.1.0) as in step 1. This erases what NOMAD saved.
 
 1. The `program:` line at the start says which slot is used. Note it.
 2. Settings, Software update: install. The status line must show `wire GPIO... let go` while it writes.
