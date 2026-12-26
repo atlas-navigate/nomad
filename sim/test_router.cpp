@@ -37,7 +37,7 @@ int main(int c, char **v) {
     static const float WEIGHT[] = {.05f, .12f, .3f, .6f, 1, 1};
     int matches = 0;
     double best = 1e18;
-    Point bestAt{};
+    double first = 1e18;                                // the same measure, for the one that NOMAD puts first
     for (uint32_t i = 0; i < R.H.places.count; i++) {
       PlaceRec p = R.store.get<PlaceRec>(R.H.places.off + 16ull * i);
       std::string key;
@@ -49,14 +49,15 @@ int main(int c, char **v) {
       }
       matches++;
       double s = (distM(near, {p.lat, p.lon}) / 1000 + 1) * WEIGHT[std::min<int>(p.rank, 5)] * (key == q ? .4 : 1);
-      if (s < best) {
-        best = s;
-        bestAt = {p.lat, p.lon};
+      best = std::min(best, s);
+      if (n && p.lat == a[0].at.lat && p.lon == a[0].at.lon) {
+        first = std::min(first, s);
       }
     }
-    const double off = n ? distM(bestAt, a[0].at) : 0;
-    const bool fine = same && n == std::min(matches, 7) && off < 50;
-    printf("%s  search \"%s\": %d matches, the first one is %.0f m from the best\n", fine ? "ok  " : "FAIL", q, matches, off);
+    // NOMAD measures on a flat map, so far away two places that are as good as each other can swap.
+    const double off = n ? (first / best - 1) * 100 : 0;
+    const bool fine = same && n == std::min(matches, 7) && off < 1;
+    printf("%s  search \"%s\": %d matches, the first one is %.2f%% behind the best\n", fine ? "ok  " : "FAIL", q, matches, off);
     bad += !fine;
   }
   return bad != 0;

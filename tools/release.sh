@@ -8,7 +8,7 @@
 # Before a release: raise NOMAD_VERSION in firmware/core/update.h, and commit. NOTES.txt says in a few plain lines what is new.
 # Needs PlatformIO, OpenSSL and a small map extract for the tests (OSM, below). "publish" also needs gh, logged in to GitHub.
 #   NOMAD_KEY    the private key               ~/nomad-keys/release.pem
-#   OSM          the extract for the tests     the first work/small/*.osm.pbf
+#   OSM          the extract for the tests     work/small/district-of-columbia-*.osm.pbf: two tests drive through Washington
 #   ATLAS        a folder of Atlas Control, for the tests that need it (optional)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -65,8 +65,8 @@ make_release() {
   [[ -f "$KEY" ]] || die "the private key is not at $KEY"
   if [[ -z "${NOMAD_PROGRAMS:-}" ]]; then                 # set only by sim/test_update.py, which brings its own programs
     [[ -z "$(git status --porcelain)" ]] || die "commit your changes first, so that this version can be found again"
-    [[ -n "$osm" ]] || osm="$(ls work/small/*.osm.pbf 2>/dev/null | head -1)" || true
-    [[ -f "$osm" ]] || die "the tests need a small map extract: OSM=region.osm.pbf"
+    [[ -n "$osm" ]] || osm="$(ls work/small/district-of-columbia-*.osm.pbf 2>/dev/null | tail -1)" || true
+    [[ -f "$osm" ]] || die "the tests need the map extract of Washington, D.C.: OSM=district-of-columbia.osm.pbf"
     echo "== tests"
     sim/run_all.sh "$osm" ${ATLAS:+"$ATLAS"}
     echo "== building both chip versions"
