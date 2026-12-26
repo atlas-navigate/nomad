@@ -208,6 +208,8 @@ static void eraseEverything() {
   LittleFS.remove("/msgs.new");
   LittleFS.remove("/radio");
   LittleFS.remove("/radio.new");
+  LittleFS.remove("/places");
+  LittleFS.remove("/places.new");
   takErase();
   ESP.restart();                                        // lets go of the radio's wire on the way (meshLetGo)
 }
@@ -360,6 +362,8 @@ void setup() {
   app->onReset = eraseEverything;
   updateBegin();
   takBegin();
+  app->places.load(takKept("/places"));
+  app->onPlaces = [] { return takKeep("/places", app->places.dump()); };
   reportStart(card);
   meshBegin();                                          // meshc connects when the radio's line comes up
   GpsPort.setRxBufferSize(2048); GpsPort.begin(gpsBauds[0], SERIAL_8N1, GPS_RX, GPS_TX); gpsSince = millis(); xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 5, nullptr, 0); xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0); xTaskCreatePinnedToCore(linkTask, "atlas", 16384, nullptr, 4, nullptr, 0); idleAt = millis();

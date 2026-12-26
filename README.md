@@ -33,18 +33,44 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 <table><tr>
 <td align="center"><img src="screens/map.png" width="200" alt="Map at night with two people on it"><br><sub>Map, night colors</sub></td>
 <td align="center"><img src="screens/search.png" width="200" alt="Search results for highland"><br><sub>Where to?</sub></td>
-<td align="center"><img src="screens/nav_day.png" width="200" alt="Directions in day colors"><br><sub>Directions, day colors</sub></td>
+<td align="center"><img src="screens/place.png" width="200" alt="A place on the map with the buttons Directions and Save"><br><sub>A place</sub></td>
 <td align="center"><img src="screens/steps.png" width="200" alt="List of the next turns"><br><sub>The next turns</sub></td>
 </tr></table>
 
-1. Tap **Where to?** and type a town, street or place. The nearest matches come first.
-2. Tap a result, or **Go** for the first one. You can also hold your finger on the map to go to that spot.
+1. Tap **Where to?** and type where you want to go. The nearest and most important matches come first.
+2. Tap a result to see it on the map, then **Directions**. Or tap **Go** on the keyboard to start directions to the first one at once. You can also hold your finger on the map to pick that spot.
 3. Follow the arrow at the top. Tap it to see the list of turns. NOMAD finds a new way by itself if you leave the route.
 4. Tap **End** to stop.
 
+You can type a place the way you would say it:
+
+| Type | For example |
+|---|---|
+| A town, street or place | `Seattle`, `Wisconsin Avenue`, `Starbucks` |
+| With its town, its state or both | `main st springfield il`, `Portland, Maine` |
+| Short forms | `sunset blvd los angeles`, `k st nw washington dc`, `mt vernon ny` |
+| Coordinates | `38.8977, -77.0365` |
+
+**The card has no house numbers.** You can type one, but NOMAD takes you to the street, not to the door, and says so. On a long street that can be miles away: hold your finger on the map at the right block instead. The search does not correct spelling, and places that OpenStreetMap only has as a building or an area, such as some malls and hospitals, are not in it.
+
+#### Saved places
+
+<table><tr>
+<td align="center"><img src="screens/map_places.png" width="200" alt="Map with Home, Work and two other saved places"><br><sub>On the map</sub></td>
+<td align="center"><img src="screens/place_save.png" width="200" alt="Choosing Home, Work or a name of your own"><br><sub>Saving a place</sub></td>
+<td align="center"><img src="screens/places.png" width="200" alt="List of saved places with distances"><br><sub>The list</sub></td>
+</tr></table>
+
+- Tap a search result or hold your finger on the map, then tap **Save**: as **Home**, as **Work**, or with a name of your own.
+- Saved places are on the map in yellow. Tap one for directions, or tap **Change** to rename or delete it.
+- **Where to?** shows Home, Work and **Saved places** before you type. Typing part of a name finds it too.
+- **Saved places** also has **Save where I am now**, for example for a parked car.
+
+NOMAD keeps up to 200 places, also through updates. They never leave it.
+
 Drag to move the map, use **+** and **−** to zoom, and the round target button to come back to yourself. People from your mesh who share their position are on the map in green. Day and night map colors are under Settings, Display.
 
-Directions need a GPS position, so start outside. The card covers the lower 48 states and Washington, D.C.
+Directions need a GPS position, so start outside. Searching and saving work without one. The card covers the lower 48 states and Washington, D.C.
 
 ### Messages and People
 
@@ -284,11 +310,11 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
 
 ### Updating later
 
-- **NOMAD's software, over Wi-Fi:** join a Wi-Fi network with internet. NOMAD looks for a new release here on GitHub when it connects, then once a day, and shows **Update available** on Home. Tap it, read what is new, and tap **Install**. Nothing installs by itself. Your settings, messages and the map stay.
+- **NOMAD's software, over Wi-Fi:** join a Wi-Fi network with internet. NOMAD looks for a new release here on GitHub when it connects, then once a day, and shows **Update available** on Home. Tap it, read what is new, and tap **Install**. Nothing installs by itself. Your settings, messages, saved places and the map stay.
 
   NOMAD only accepts a version that is signed with this project's key and is newer than its own. If the new version does not start properly and run for a minute, the old one comes back by itself. It needs a charger, or a battery with at least 30%, and it does not start during directions.
 
-- **Over USB:** only needed for the first version, or when a NOMAD says under Settings, Software update, that it can't update itself: then it was built without this project's key. The ready-to-load files have the key, but loading them erases the settings. To keep the settings, use [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html):
+- **Over USB:** only needed for the first version, or when a NOMAD says under Settings, Software update, that it can't update itself: then it was built without this project's key. The ready-to-load files have the key, but loading them erases the settings and saved places. To keep them, use [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html):
 
   ```bash
   git pull
@@ -297,7 +323,7 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
   pio run -e nomad_old_chip -t upload   # chip revision 1.x
   ```
 
-- **Map:** make a new image and write the card again. Your settings and messages are not on the card. To use newer data, first move the folders `work/osm` and `work/us` away, because finished steps are not repeated.
+- **Map:** make a new image and write the card again. Your settings, messages and saved places are not on the card. To use newer data, first move the folders `work/osm` and `work/us` away, because finished steps are not repeated.
 
 ### Publishing a new version
 
@@ -311,7 +337,7 @@ For whoever looks after this project. Releases are made and signed on your own P
 
 ## What has been tested
 
-As of 25 December 2026.
+As of 26 December 2026.
 
 ### Tested on a PC
 
@@ -322,6 +348,8 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Routing, full US card | 2,000 random routes, all as fast as an exact search of the whole country. Average 1,967 km and 2,085 card reads; worst 4,792 |
 | Routes against another router | 841 routes between cities all over the lower 48, against [Valhalla](https://github.com/valhalla/valhalla) with the same road data. Typical difference in length: 0.2% or less. [Every difference over 10% is explained](docs/ROUTE_CHECK.md) |
 | US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
+| Search, full US card | 98 cities typed with their state, and 35 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most, as many as before version 1.2.0 |
+| Saved places | Saving, renaming and deleting through the real screens, broken files, a full list |
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
 | Messages and radio settings | Against Meshtastic's official Python library. A locked setting or a power above 22 is never sent |
@@ -346,6 +374,7 @@ Nothing yet.
 - Speed and memory on the real chip, and how long a route takes from a real card.
 - Whether a little current leaks into the Heltec while it is off, and what NOMAD draws.
 - Battery percentage and time left on a real battery.
+- Saved places after a power cut on the real chip, and holding a finger on the real touch screen.
 - An update over Wi-Fi and the way back from a bad one, on the real chip and from the real GitHub.
 - A real ATAK phone, and the TAK Server that the US government publishes.
 - The update of the Wi-Fi and Bluetooth chip, and drones that use long-range Bluetooth.

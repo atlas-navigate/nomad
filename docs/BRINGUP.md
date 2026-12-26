@@ -171,6 +171,8 @@ Then send a message to a second Meshtastic radio, and one back.
 2. Ask for one across the country. The first turn must appear within seconds, and the rest loads while you use NOMAD.
 3. Walk or ride along a short route. A passenger should hold NOMAD, not the driver.
 4. During directions, switch the mesh radio off and on. The directions must not stop.
+5. Tap **Where to?** and type `main street springfield il`. The list must keep up with your typing: note it if a letter takes longer than about half a second.
+6. Hold your finger on the map. A pin and a card appear. Save it as Home, unplug USB, and plug it in again. Home must still be on the map and under Where to?.
 
 ## 13. ATLAS
 
@@ -199,7 +201,7 @@ If NOMAD already has the newest version, go back to an older one first: load the
 1. The `program:` line at the start says which slot is used. Note it.
 2. Settings, Software update: install. The status line must show `wire GPIO... let go` while it writes.
 3. After the restart, `program:` shows the other slot and `ON TRIAL`. Do not touch it for a minute. After another restart it says `kept`.
-4. Settings, messages and the map must still be there.
+4. Settings, messages, saved places and the map must still be there.
 5. **The way back, on purpose:** install once more, and pull the USB plug within the first minute after the restart. When power returns, the old version must start, and Settings, Software update must say that the new one did not start properly.
 
 ## 16. Leave it running

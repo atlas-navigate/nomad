@@ -6,7 +6,7 @@
 #include <functional>
 #include <string>
 #include "atlas_link.h"
-#define NOMAD_VERSION "1.1.1"
+#define NOMAD_VERSION "1.2.0"
 namespace nomad {
 constexpr const char *RELEASES = "https://github.com/atlas-navigate/nomad/releases";
 

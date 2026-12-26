@@ -402,7 +402,7 @@ inline void App::drawUpdate(Gfx &g) {
         note(g, no, ORANGE);
       } else {
         bigButton(g, "Install", ORANGE, 0x10171F, [this] {
-          confirm({"Install version " + up.version + "?", "NOMAD downloads it, then restarts. Your settings, messages and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [this] {
+          confirm({"Install version " + up.version + "?", "NOMAD downloads it, then restarts. Your settings, messages, saved places and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [this] {
             if (updateBlocked().empty() && !up.running() && !up.version.empty()) {
               onUpdateInstall();
             }
@@ -457,10 +457,10 @@ inline void App::drawLicenses(Gfx &g) {
 }
 inline void App::drawReset(Gfx &g) {
   page(g, "Reset");
-  note(g, "This erases what NOMAD itself has saved: its settings, all messages, saved Wi-Fi networks, the link with ATLAS and the sign-in to a TAK Server.", TXT);
+  note(g, "This erases what NOMAD itself has saved: its settings, all messages, saved places, saved Wi-Fi networks, the link with ATLAS and the sign-in to a TAK Server.", TXT);
   note(g, "It does not change the mesh radio's settings, and it does not touch the map card.");
   bigButton(g, "Erase NOMAD's settings", LINE, RED, [this] {
-    confirm({"Erase everything?", "Settings, messages, saved networks, the link with ATLAS and the TAK Server sign-in will be gone. This can't be undone. NOMAD then restarts.", "Erase", true, [this] {
+    confirm({"Erase everything?", "Settings, messages, saved places, saved networks, the link with ATLAS and the TAK Server sign-in will be gone. This can't be undone. NOMAD then restarts.", "Erase", true, [this] {
       if (onReset) {
         onReset();
       }

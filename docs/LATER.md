@@ -1,6 +1,6 @@
 # What is left to do
 
-As of 25 December 2026. The software is finished and tested on a PC. What is left needs the hardware, an ATLAS, or a decision.
+As of 26 December 2026. The software is finished and tested on a PC. What is left needs the hardware, an ATLAS, or a decision.
 
 ## On the board
 
@@ -16,7 +16,8 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 - [x] Make the signing key, commit its public half and build again. Done on 25 December 2026: the ready-to-load files have it.
 - [ ] Keep a copy of `~/nomad-keys/release.pem` and its passphrase away from this PC. Without them, no NOMAD can be updated over Wi-Fi again.
 - [x] Publish the first release. Version 1.1.0 is on GitHub since 25 December 2026.
-- [ ] Publish version 1.1.1, which warns when the battery voltage is too high: `tools/release.sh publish NOTES.txt`. NOMADs see it only then.
+- [x] Publish version 1.1.1, which warns when the battery voltage is too high. On GitHub since 26 December 2026.
+- [ ] Publish version 1.2.0, with saved places and the better search: `tools/release.sh publish dist/NOTES-1.2.0.txt`. NOMADs see it only then.
 - [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
 - [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (it is in Atlas's `main`, but newer than 0.1.4). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
 
@@ -46,6 +47,7 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 ## To decide
 
 - [ ] A license for this repository. The list of radio settings comes from Meshtastic's GPL-3.0 files, which may limit the choice.
+- [ ] Whether the next map card gets house numbers, and places that are drawn as buildings or areas. OpenStreetMap has few house numbers in many parts: in Delaware, about 1 in 4 named streets has any. It needs a new image, and the card written again.
 - [ ] Whether to host the 28 GB map image. Without that, everybody builds it themselves.
 - [ ] The open battery questions in the build guide, before a battery is fitted.
 - [ ] Before selling: have a lawyer check the map data and Meshtastic licenses.

@@ -136,13 +136,13 @@ struct Pages {                                          // a friend of App, so i
     a.up.problem = "GitHub could not be reached. Check that this Wi-Fi has internet.";
     shot("update_unreachable");
     a.up.problem.clear();
-    a.up.version = "1.2.0";
+    a.up.version = "1.3.0";
     a.up.notes = "The next turn is shown earlier.\nThe map card is read faster.\nThe Scanner knows more kinds of devices.";
     all("update_available");
     a.screen = App::HOME;
     shot("home_update");
     go(App::S_UPDATE);
-    a.confirm({"Install version 1.2.0?", "NOMAD downloads it, then restarts. Your settings, messages and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [] {}});
+    a.confirm({"Install version 1.3.0?", "NOMAD downloads it, then restarts. Your settings, messages, saved places and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [] {}});
     shot("update_confirm");
     a.back();
     a.st.battery = 12;
@@ -156,7 +156,7 @@ struct Pages {                                          // a friend of App, so i
     a.up.step = UpdateNews::DONE;
     shot("update_done");
     a.up.step = UpdateNews::IDLE;
-    a.upUndone = "1.2.0";
+    a.upUndone = "1.3.0";
     all("update_went_back");
     a.upUndone.clear();
     a.st = keep;
@@ -198,6 +198,82 @@ struct Pages {                                          // a friend of App, so i
     a.tak.sent(a.tak.msgs.back().id, true);
     a.tak.hear({cot("m2", "b-t-f-d", 0, 0, ""), ""});
     says("A2", "DOC", a.tak.me.uid, "m3", "Please do, we are behind the stone building");
+  }
+  // Searching, one place on the map, and saved places.
+  void saved() {
+    const double lat = a.fix.valid ? a.fix.lat : 38.9, lon = a.fix.valid ? a.fix.lon : -77.03;
+    auto at = [&](double dy, double dx) { return Point{int32_t((lat + dy) * 1e6), int32_t((lon + dx) * 1e6)}; };
+    auto search = [&](const char *text, const char *name) {
+      a.screen = App::SEARCH;
+      a.query = text;
+      a.draw(g);
+      while (a.finding()) {
+        a.tick();
+      }
+      shot(name);
+    };
+    a.places.all.clear();
+    search("", "search_first");
+    a.screen = App::SEARCH;
+    a.open(App::PLACES);
+    shot("places_none");
+    a.show(at(.0012, .0008), "Highland Avenue, Washington", "Street");
+    shot("place");
+    a.night = false;
+    shot("place_day");
+    a.night = true;
+    a.savePlace(a.pin_.at, a.pin_.name);
+    shot("place_save");
+    a.back();
+    a.places.put({SavedPlace::HOME, at(.0030, -.0030), "Near Highland Avenue"});
+    a.places.put({SavedPlace::WORK, at(-.0020, .0036), "K Street Northwest, Foggy Bottom"});
+    a.places.put({SavedPlace::OTHER, at(.0012, .0008), "Sam's workshop"});
+    a.places.put({SavedPlace::OTHER, at(-.0036, -.0026), "Boat ramp with the long name that does not fit on one line"});
+    a.places.put({SavedPlace::OTHER, at(.4, .3), "Cabin"});
+    a.show(*a.places.find(at(.0012, .0008)));
+    shot("place_saved");
+    a.toast("Saved");
+    shot("place_toast");
+    a.toastOn_ = false;
+    a.show(*a.places.find(SavedPlace::HOME));
+    shot("place_home");
+    a.pin_.on = false;
+    a.follow = true;
+    a.view.zoom = 14.4;
+    shot("map_places");
+    a.night = false;
+    shot("map_places_day");
+    a.night = true;
+    a.view.zoom = 11;
+    shot("map_places_far");
+    a.namePlace(at(0, 0), "Near Highland Avenue");
+    shot("place_name");
+    a.back();
+    a.changePlace(*a.places.find(at(.0012, .0008)));
+    shot("place_change");
+    a.back();
+    a.changePlace(*a.places.find(SavedPlace::HOME));
+    shot("place_delete");
+    a.back();
+    search("", "search_saved");
+    search("wo", "search_saved_typed");
+    search("1600 pennsylvania ave nw washington dc", "search_address");
+    search("wisconsin ave dc", "search_street");
+    search("38.8977, -77.0365", "search_coordinates");
+    search("zzzz", "search_nothing");
+    a.screen = App::SEARCH;
+    a.query.clear();
+    a.open(App::PLACES);
+    all("places");
+    for (int i = 0; i < 20; i++) {
+      a.places.put({SavedPlace::OTHER, at(.01 * i, .5), "Camp " + std::to_string(i + 1)});
+    }
+    all("places_many");
+    a.places.all.clear();
+    a.pin_ = {};
+    a.trail_.clear();
+    a.follow = true;
+    a.query.clear();
   }
   void atak() {
     Status keep = a.st;
@@ -474,6 +550,7 @@ struct Pages {                                          // a friend of App, so i
     go(App::S_BATTERY);
     shot("battery");
     updates();
+    saved();
     atak();
     go(App::S_ABOUT);
     all("about");
