@@ -115,6 +115,9 @@ MODE="${1:-}"
 case "$MODE" in
   key) make_key ;;
   try) make_release "${2:-}" ;;
-  publish) make_release "${2:-}" && publish ;;
+  publish)
+    make_release "${2:-}"                                 # not "make_release && publish": bash would go on after a failed test
+    publish
+    ;;
   *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

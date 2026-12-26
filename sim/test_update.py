@@ -127,6 +127,8 @@ try:
     shutil.copytree(box + '/build/nomad', box + '/swapped/nomad_old_chip')
     shutil.copytree(box + '/build/nomad_old_chip', box + '/swapped/nomad')
     ok(typed(['tools/release.sh', 'try', box + '/notes.txt'], swapped)[0] != 0, 'programs for the wrong chip are not signed')
+    code, said = typed(['tools/release.sh', 'publish', box + '/notes.txt'], {**swapped, 'NOMAD_REPO': 'nobody.invalid/nothing'})
+    ok(code != 0 and 'signing' not in said, 'publish stops at the first step that fails, before it signs')
 
     certificate()
     GitHub.release, GitHub.version = box + '/release', version
