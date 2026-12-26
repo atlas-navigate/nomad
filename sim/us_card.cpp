@@ -1,5 +1,6 @@
 // Proofs on the finished US card image, through NOMAD's own card code: every state, and the map itself.
 //   us_card states <card.img>                  a city, a street and a route in each of the 48 states and D.C.
+//   us_card search <card.img>                  what people type: towns with their state, streets with their town, house numbers, short forms
 //   us_card map    <card.img> <folder>         50 places drawn at four zooms, no missing tiles. Look at the pictures.
 #include <zlib.h>
 #include <cstdio>
@@ -158,6 +159,98 @@ static int states(Router &r) {
   return bad != 0;
 }
 
+// ---------------------------------------------------------------- what people type
+struct Typed {
+  const char *text;
+  double lat, lon, km;                                  // the first result must be this close to here
+  const char *label;                                    // and its name must start with this
+};
+static const Typed TYPED[] = {
+    {"main street seattle", 47.606, -122.332, 40, "Main Street"},
+    {"Main St, Seattle, WA", 47.606, -122.332, 40, "Main Street"},
+    {"starbucks seattle", 47.606, -122.332, 5, "Starbucks"},
+    {"springfield il", 39.782, -89.650, 15, "Springfield"},
+    {"Springfield, Illinois", 39.782, -89.650, 15, "Springfield"},
+    {"springfield mo", 37.209, -93.292, 15, "Springfield"},
+    {"portland oregon", 45.52, -122.67, 15, "Portland"},
+    {"portland maine", 43.659, -70.257, 15, "Portland"},
+    {"washington dc", 38.895, -77.036, 15, "Washington"},
+    {"Washington, D.C.", 38.895, -77.036, 15, "Washington"},
+    {"washington pa", 40.174, -80.246, 15, "Washington"},
+    {"kansas city ks", 39.114, -94.627, 15, "Kansas City"},
+    {"new york", 40.713, -74.006, 15, "New York"},
+    {"new york new york", 40.713, -74.006, 15, "New York"},
+    {"salt lake city", 40.761, -111.891, 15, "Salt Lake City"},
+    {"salt lake city utah", 40.761, -111.891, 15, "Salt Lake City"},
+    {"st louis mo", 38.627, -90.199, 15, "Saint Louis"},
+    {"st paul mn", 44.950, -93.090, 15, "Saint Paul"},
+    {"ft worth tx", 32.755, -97.331, 15, "Fort Worth"},
+    {"mt vernon ny", 40.913, -73.837, 15, "Mount Vernon"},
+    {"west virginia", 38.6, -80.6, 5000, ""},
+    {"1600 pennsylvania ave nw washington dc", 38.899, -77.035, 8, "Pennsylvania Avenue Northwest"},
+    {"1600 Pennsylvania Ave NW, Washington, DC 20500", 38.899, -77.035, 8, "Pennsylvania Avenue Northwest"},
+    {"sunset blvd los angeles", 34.09, -118.33, 40, "Sunset Boulevard"},
+    {"123 main street salt lake city", 40.761, -111.891, 40, "Main Street"},
+    {"main st st louis", 38.627, -90.199, 40, "Main Street"},
+    {"main street springfield il", 39.782, -89.650, 40, "Main Street"},
+    {"pennsylvania ave washington dc", 38.899, -77.035, 12, "Pennsylvania Avenue"},
+    {"peachtree street atlanta", 33.77, -84.385, 15, "Peachtree Street"},
+    {"north little rock ar", 34.77, -92.267, 15, "North Little Rock"},
+    {"hartford ct", 41.764, -72.685, 15, "Hartford"},
+    {"space needle", 47.62, -122.35, 5000, "Space Needle"},
+    {"k st nw washington", 38.902, -77.03, 10, "K Street Northwest"},
+    {"e st nw washington dc", 38.896, -77.02, 10, "E Street Northwest"},
+    {"peachtree st ne atlanta", 33.77, -84.385, 15, "Peachtree Street Northeast"},
+};
+static int typed(Router &r) {
+  const Point home = pt(39.04, -95.68);                 // Topeka: in the middle, so that "near me" does not help
+  uint32_t most = 0, slices = 0;
+  uint64_t all = 0;
+  int keys = 0;
+  // As the phone does it: a search after every letter. The reads of find() are the ones that the person waits for.
+  auto type = [&](const std::string &text, Router::Place *out) {
+    int n = 0;
+    for (size_t i = 2; i <= text.size(); i++) {
+      const uint32_t was = r.store.reads;
+      r.find(text.substr(0, i).c_str(), home);
+      const uint32_t took = r.store.reads - was;
+      most = std::max(most, took);
+      all += took;
+      keys++;
+      uint32_t now = 1;
+      while (r.findMore(8192, 7)) {
+        now++;
+      }
+      slices = std::max(slices, now);
+      n = r.found(out);
+    }
+    return n;
+  };
+  Router::Place out[8];
+  for (auto &t : TYPED) {
+    const int n = type(t.text, out);
+    const double km = n ? distM(out[0].at, pt(t.lat, t.lon)) / 1000 : 0;
+    const bool good = n && km <= t.km && !strncmp(out[0].label, t.label, strlen(t.label));
+    printf("%s  \"%s\": %s, %.0f km off%s\n", good ? "ok  " : "FAIL", t.text, n ? out[0].label : "nothing", km, r.houseNumber ? " (without the house number)" : "");
+    bad += !good;
+  }
+  int wrong = 0;
+  for (auto &s : STATES) {
+    for (int k = 0; k < 2; k++) {
+      const char *name = k ? s.b : s.a;
+      const int n = type(std::string(name) + ", " + s.code, out);
+      const double km = n ? distM(out[0].at, k ? pt(s.blat, s.blon) : pt(s.alat, s.alon)) / 1000 : 1e9;
+      if (km > 15 || strncmp(out[0].label, name, strlen(name))) {
+        printf("      %s, %s: %s, %.0f km off\n", name, s.code, n ? out[0].label : "nothing", km);
+        wrong++;
+      }
+    }
+  }
+  ok(!wrong, "98 cities, each typed with its state");
+  printf("      %d key presses: %.0f card reads each on average, %u at most; the list needs up to %u steps\n", keys, double(all) / keys, most, slices);
+  return bad != 0;
+}
+
 struct Spot {
   const char *name;
   double lat, lon;
@@ -233,7 +326,7 @@ static int drawAll(TileMap &m, const char *folder) {
 
 int main(int argc, char **argv) {
   if (argc < 3) {
-    puts("us_card states <card.img> | map <card.img> <folder>");
+    puts("us_card states <card.img> | search <card.img> | map <card.img> <folder>");
     return 2;
   }
   FILE *f = fopen(argv[2], "rb");
@@ -242,14 +335,14 @@ int main(int argc, char **argv) {
     return 1;
   }
   ReadAt card = [f](uint64_t off, void *d, size_t n) { return !fseeko(f, (1 << 20) + off_t(off), SEEK_SET) && fread(d, 1, n, f) > 0; };
-  if (!strcmp(argv[1], "states")) {
+  if (strcmp(argv[1], "map")) {
     static Router r;
     ReadAt roads = cardFile(card, "roads");
     if (!roads || !r.open(roads, 1536, malloc)) {
       puts("The roads did not open");
       return 1;
     }
-    return states(r);
+    return strcmp(argv[1], "states") ? typed(r) : states(r);
   }
   static TileMap m;
   ReadAt map = cardFile(card, "map");

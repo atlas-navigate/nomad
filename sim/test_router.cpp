@@ -60,5 +60,49 @@ int main(int c, char **v) {
     printf("%s  search \"%s\": %d matches, the first one is %.2f%% behind the best\n", fine ? "ok  " : "FAIL", q, matches, off);
     bad += !fine;
   }
+  // What people type, with the town, the state or a house number in it. These need the card of Washington, D.C.
+  struct { const char *text, *first; bool number; } TYPED[] = {
+      {"wisconsin ave", "Wisconsin Avenue", false},
+      {"k st nw washington", "K Street Northwest", false},
+      {"K St NW, Washington, DC", "K Street Northwest", false},
+      {"wisconsin ave washington dc", "Wisconsin Avenue", false},
+      {"wisconsin ave dc", "Wisconsin Avenue", false},
+      {"1600 pennsylvania ave nw washington dc 20500", "Pennsylvania Avenue Northwest", true},
+      {"1600 pennsylvania ave", "Pennsylvania Avenue", true},
+      {"wisconsin ave seattle wa", "", false},
+      {"washington dc", "Washington", false},
+      {"20500", "", false},
+      {"dc", "DC", false},
+      {",.' ", "", false},
+      {"", "", false},
+  };
+  Router::Place city[7];
+  const bool capital = R.search("washington", {38900000, -77030000}, city, 7) && city[0].kind == P_CITY;
+  if (!capital) {
+    puts("skip  what people type: this is not the card of Washington, D.C.");
+  }
+  for (auto &q : TYPED) {
+    if (!capital) {
+      break;
+    }
+    const Point near{38900000, -77030000};
+    Router::Place a[7], b[7];
+    const int n = R.search(q.text, near, a, 7);
+    const bool number = R.houseNumber;
+    R.find(q.text, near);
+    while (R.findMore(100, 7)) {
+    }
+    bool same = R.found(b) == n;
+    std::vector<std::pair<int32_t, std::string>> seen;
+    for (int i = 0; same && i < n; i++) {
+      same = !strcmp(a[i].label, b[i].label) && a[i].at.lat == b[i].at.lat;
+      const std::pair<int32_t, std::string> one{a[i].at.lat, a[i].label};
+      same = same && std::find(seen.begin(), seen.end(), one) == seen.end();
+      seen.push_back(one);
+    }
+    const bool fine = same && number == q.number && (*q.first ? n && !strncmp(a[0].label, q.first, strlen(q.first)) : !n);
+    printf("%s  typed \"%s\": %s%s%s\n", fine ? "ok  " : "FAIL", q.text, n ? a[0].label : "nothing", number ? ", without the house number" : "", same ? "" : ", but differs in slices or is there twice");
+    bad += !fine;
+  }
   return bad != 0;
 }

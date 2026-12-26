@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 #include "page_store.h"
+#include "place_query.h"
 namespace nomad {
 struct Point { int32_t lat, lon; };                                       // 1e-6 degrees
 inline double distM(Point a, Point b) { double y = (b.lat - a.lat) * 0.1113195, x = (b.lon - a.lon) * 0.1113195 * cos((a.lat + b.lat) * 0.5e-6 * M_PI / 180); return sqrt(x * x + y * y); }
@@ -78,61 +79,95 @@ class Router {
   }
   bool broken = false;
   struct Place { char label[96]; Point at; uint8_t kind; float km; };
-  // Prefix search over cities, streets and named places, closest and most important first. In slices, because two letters can
-  // match 300,000 places: find(), then findMore() until it returns false, then found().
+  // Search over cities, streets and named places by the start of their name, closest and most important first. In slices, because two
+  // letters can match 300,000 places: find(), then findMore() until it returns false, then found().
+  // The text can also name a town or a state after the place, or a house number before it: every way to read it is a Reading.
   void find(const char *text, Point near) {
-    char key[64]; size_t n = 0; bool sp = false; for (const char *c = text; *c && n < 60; c++) { unsigned char u = *c; if (isalnum(u) || u >= 0x80) { if (sp && n) key[n++] = ' '; sp = false; key[n++] = tolower(u); } else if (u != '\'' && u != '.') sp = true; } key[n] = 0; foundTop_.clear();
-    findAt_ = findEnd_ = 0;
+    foundTop_.clear();
+    readings_.clear();
+    reading_ = 0;
     findNear_ = near;
-    if (!n) {
+    houseNumber = false;
+    const Words typed = placeWords(text);
+    if (typed.empty()) {
       return;
     }
-    char t[160];
-    auto first = [&](uint32_t lo, auto &&past) {        // the first place from lo on for which past(its name) holds
-      uint32_t hi = H.places.count;
-      while (lo < hi) {
-        uint32_t m = (lo + hi) / 2;
-        str(H.placeText, place(m).text, t, sizeof t);
-        if (past(t)) {
-          hi = m;
-        } else {
-          lo = m + 1;
-        }
+    const Names full = named(joined(typed)), wide = named(typed, true);
+    for (auto &n : {full, wide}) {
+      if (n.end > n.at) {
+        readings_.push_back({n.at, n.whole, n.end, nullptr, {}, ALL_KINDS});
       }
-      return lo;
-    };
-    findAt_ = first(0, [&](const char *name) { return strncmp(name, key, n) >= 0; });
-    findWhole_ = first(findAt_, [&](const char *name) { return strcmp(name, key) > 0; });                 // up to here: exactly what was typed
-    findEnd_ = first(findAt_, [&](const char *name) { return strncmp(name, key, n) > 0; });
+    }
+    if (isCity(full) || isCity(wide)) {
+      return;                                           // "New York" is not a place called New in a town called York
+    }
+    halfTyped_ = readings_.empty();
+    uint8_t kinds = full.whole > full.at || wide.whole > wide.at ? 1 << P_CITY : ALL_KINDS;                 // "Park Avenue" is that street. "Washington DC" is also a city
+    Words w = typed;
+    if (w.size() > 2 && w.back().size() == 5 && allDigits(w.back())) {
+      w.pop_back();                                     // a ZIP code
+    }
+    const bool number = w.size() > 1 && allDigits(w[0]);
+    if (number) {
+      w.erase(w.begin());
+      kinds &= 1 << P_STREET;
+    }
+    if (!kinds) {
+      return;
+    }
+    const size_t before = readings_.size();
+    size_t used = 0;
+    const StateBox *state = stateAtEnd(w, used);
+    if (state) {
+      understand({w.begin(), w.end() - used}, state, true, kinds);
+    }
+    if (!state || w.back().size() > 2) {                // "Washington" can be the town as well as the state, "WA" can't
+      understand(w, nullptr, number, kinds);
+    }
+    houseNumber = number && readings_.size() > before;
   }
+  bool houseNumber = false;                             // the text began with a house number. The card has none, so streets were searched without it
   // The US has thousands of Main Streets, so every match is weighed. That needs no names, only these small records, read in one go.
   bool findMore(uint32_t most, int max) {
-    static const float WEIGHT[] = {.05f, .12f, .3f, .6f, 1, 1};
-    const float squeeze = cosf(findNear_.lat * 1e-6f * float(M_PI / 180));
     std::vector<PlaceRec> some(512);
-    for (const uint32_t stop = std::min(findEnd_, findAt_ + most); findAt_ < stop;) {
-      const uint32_t have = std::min<uint32_t>(stop - findAt_, some.size());
-      if (!store.readRaw(H.places.off + 16ull * findAt_, some.data(), have * sizeof(PlaceRec))) {
-        findEnd_ = findAt_;
-        break;
+    const float squeeze = squeezeAt(findNear_);
+    while (reading_ < readings_.size() && most) {
+      Reading &q = readings_[reading_];
+      const uint32_t have = std::min<uint32_t>({q.end - q.at, uint32_t(some.size()), most});
+      if (!have || !store.readRaw(H.places.off + 16ull * q.at, some.data(), have * sizeof(PlaceRec))) {
+        reading_++;
+        continue;
       }
       for (uint32_t k = 0; k < have; k++) {
         const PlaceRec &r = some[k];
-        const float dy = float(r.lat - findNear_.lat), dx = float(r.lon - findNear_.lon) * squeeze;
-        const float km = sqrtf(dy * dy + dx * dx) * 1.112e-4f;
-        const float s = (km + 1) * WEIGHT[std::min<int>(r.rank, 5)] * (findAt_ + k < findWhole_ ? .4f : 1);
+        if (!(q.kinds >> r.kind & 1) || (q.state && !q.state->has(r.lat, r.lon))) {
+          continue;
+        }
+        const float km = far(q, squeeze, r);
+        if (km < 0) {
+          continue;
+        }
+        const float s = (km + 1) * weight(r) * (q.at + k < q.whole ? .4f : 1);
         if (int(foundTop_.size()) == max && s >= foundTop_.back().s) {
           continue;
         }
-        Found c{s, findAt_ + k};
+        const Found c{s, q.at + k};
+        auto twin = std::find_if(foundTop_.begin(), foundTop_.end(), [&](const Found &f) { return f.i == c.i; });                // two readings can find the same place
+        if (twin != foundTop_.end()) {
+          if (twin->s <= s) {
+            continue;
+          }
+          foundTop_.erase(twin);
+        }
         foundTop_.insert(std::upper_bound(foundTop_.begin(), foundTop_.end(), c, [](const Found &a, const Found &b) { return a.s < b.s; }), c);
         if (int(foundTop_.size()) > max) {
           foundTop_.pop_back();
         }
       }
-      findAt_ += have;
+      q.at += have;
+      most -= have;
     }
-    return findAt_ < findEnd_;
+    return reading_ < readings_.size();
   }
   int found(Place *out) {
     char t[160];
@@ -157,7 +192,138 @@ class Router {
  private:
   struct Found { float s; uint32_t i; };
   std::vector<Found> foundTop_;
-  uint32_t findAt_ = 0, findWhole_ = 0, findEnd_ = 0;
+  static constexpr uint8_t ALL_KINDS = 255;
+  static constexpr float TOWN_KM = 40;                  // how far from the middle of a town a place still counts as in it
+  struct Names { uint32_t at, whole, end; };            // places whose name starts with some text. Up to `whole` it is the entire name
+  struct Town { Point at; float squeeze, far; };         // far: how unlikely it is meant, in km
+  struct Reading { uint32_t at, whole, end; const StateBox *state; std::vector<Town> towns; uint8_t kinds; };
+  std::vector<Reading> readings_;
+  size_t reading_ = 0;                                  // the one that findMore is in
+  bool halfTyped_ = false;                              // nothing starts with the whole text, so the start of a name is enough in the other readings
+  static float squeezeAt(Point p) { return cosf(p.lat * 1e-6f * float(M_PI / 180)); }
+  static float kmFrom(Point p, float squeeze, const PlaceRec &r) {
+    const float dy = float(r.lat - p.lat), dx = float(r.lon - p.lon) * squeeze;
+    return sqrtf(dy * dy + dx * dx) * 1.112e-4f;
+  }
+  // The distance that counts for the order: from here, or by way of the town that was typed. Less than 0: not in any of those towns.
+  float far(const Reading &q, float squeeze, const PlaceRec &r) const {
+    if (q.towns.empty()) {
+      return kmFrom(findNear_, squeeze, r) * (q.state ? .1f : 1);                          // whoever types a state means something far away: "Hartford CT" is not the nearest Hartford Court
+    }
+    float best = -1;
+    for (const Town &t : q.towns) {
+      const float km = kmFrom(t.at, t.squeeze, r);
+      if (km <= TOWN_KM && (best < 0 || t.far + km < best)) {
+        best = t.far + km;
+      }
+    }
+    return best;
+  }
+  static float weight(const PlaceRec &r) {
+    static const float WEIGHT[] = {.05f, .12f, .3f, .6f, 1, 1};
+    return WEIGHT[std::min<int>(r.rank, 5)];
+  }
+  Names named(const std::string &key) {
+    const uint32_t all = H.places.count;
+    char t[160];
+    auto compare = [&](uint32_t i) {                    // like strcmp: this place's name against the text, as far as the text goes
+      str(H.placeText, place(i).text, t, sizeof t);
+      return strncmp(t, key.c_str(), key.size());
+    };
+    auto first = [](uint32_t lo, uint32_t hi, auto &&past) {                             // the first place from lo on for which past() holds
+      while (lo < hi) {
+        const uint32_t m = lo + (hi - lo) / 2;
+        if (past(m)) {
+          hi = m;
+        } else {
+          lo = m + 1;
+        }
+      }
+      return lo;
+    };
+    const uint32_t at = first(0, all, [&](uint32_t i) { return compare(i) >= 0; });
+    if (key.empty() || at >= all || compare(at)) {
+      return {0, 0, 0};
+    }
+    uint32_t in = at, step = 1;                         // the end is usually near, so look for it from here in growing steps
+    while (in + step < all && !compare(in + step)) {
+      in += step;
+      step *= 2;
+    }
+    const uint32_t end = first(in + 1, std::min(all, in + step), [&](uint32_t i) { return compare(i) > 0; });
+    const uint32_t whole = first(at, end, [&](uint32_t i) { return compare(i) || t[key.size()]; });
+    return {at, whole, end};
+  }
+  // With the short forms written out, or nothing when there are none and `differs` asks for something else than what was typed.
+  Names named(const Words &w, bool differs) {
+    const Words out = writtenOut(w);
+    return differs && out == w ? Names{0, 0, 0} : named(joined(out));
+  }
+  bool isCity(const Names &n) { return n.whole > n.at && place(n.at).kind == P_CITY; }       // of equal names, the cities come first
+  // The places that these words can mean, with the short forms written out and as typed. The entire name; its start too when `longer`
+  // ("Pennsylvania Avenue" is also Pennsylvania Avenue Northwest), or when `half` and no name is just these words.
+  std::vector<Names> meant(const Words &w, bool half, bool longer) {
+    std::vector<Names> all;
+    for (Names n : {named(w, false), writtenOut(w) == w ? Names{0, 0, 0} : named(joined(w))}) {
+      if (!longer && (!half || n.whole > n.at)) {
+        n.end = n.whole;
+      }
+      if (n.end > n.at) {
+        all.push_back(n);
+      }
+    }
+    return all;
+  }
+  // The most likely towns with this name. Many: there are over a hundred Washingtons, and the big one is far from most people.
+  std::vector<Town> townsNamed(const Words &w, const StateBox *state) {
+    std::vector<Town> towns;
+    const float squeeze = squeezeAt(findNear_);
+    for (Names n : meant(w, halfTyped_, false)) {
+      if (n.whole == n.at && n.end - n.at > 2048) {
+        continue;                                       // two or three letters of a town: too many to look through while somebody types
+      }
+      std::vector<PlaceRec> r(std::min<uint32_t>(2048, n.end - n.at));
+      if (!store.readRaw(H.places.off + 16ull * n.at, r.data(), r.size() * sizeof(PlaceRec))) {
+        continue;
+      }
+      for (auto &p : r) {
+        if (p.kind == P_CITY && (!state || state->has(p.lat, p.lon))) {
+          const Point at{p.lat, p.lon};
+          towns.push_back({at, squeezeAt(at), (kmFrom(findNear_, squeeze, p) + 1) * weight(p)});
+        }
+      }
+    }
+    std::sort(towns.begin(), towns.end(), [](const Town &a, const Town &b) { return a.far < b.far; });
+    if (towns.size() > 16) {
+      towns.resize(16);
+    }
+    return towns;
+  }
+  // A place with this name, when `alone`; or a place and then its town, the longest name of a town first.
+  void understand(const Words &w, const StateBox *state, bool alone, uint8_t kinds) {
+    bool half = halfTyped_;
+    if (alone && !w.empty()) {
+      for (auto &n : meant(w, half, w.size() > 1)) {
+        readings_.push_back({n.at, n.whole, n.end, state, {}, kinds});
+        half &= n.whole == n.at;                        // "Mount Vernon" is not something with Mount near a town called Vernon
+      }
+    }
+    for (size_t k = std::min<size_t>(3, w.empty() ? 0 : w.size() - 1); k; k--) {
+      const Words town(w.end() - k, w.end());
+      const std::vector<Names> what = meant({w.begin(), w.end() - k}, half, w.size() - k > 1);
+      if (what.empty() || joined(town).size() < 2) {
+        continue;
+      }
+      const std::vector<Town> towns = townsNamed(town, state);
+      if (towns.empty()) {
+        continue;
+      }
+      for (auto &n : what) {
+        readings_.push_back({n.at, n.whole, n.end, nullptr, towns, kinds});
+      }
+      return;
+    }
+  }
   Point findNear_{};
   PlaceRec place(uint32_t i) { return store.get<PlaceRec>(H.places.off + 16ull * i); }
   struct Lab { uint32_t node, dist, parent, via; uint8_t root, done; }; struct Pack { uint32_t a, b, via; };
