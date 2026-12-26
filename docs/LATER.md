@@ -13,7 +13,8 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 
 ## Updates and ATAK
 
-- [ ] Make the signing key: `tools/release.sh key` asks you for a passphrase. Keep a copy of both. Then commit `firmware/core/release_key.h` and build again. **Do this before the first NOMAD is loaded for real:** one that is built without the key can only be updated over USB.
+- [x] Make the signing key, commit its public half and build again. Done on 25 December 2026: the ready-to-load files have it.
+- [ ] Keep a copy of `~/nomad-keys/release.pem` and its passphrase away from this PC. Without them, no NOMAD can be updated over Wi-Fi again.
 - [ ] Push, and publish the first release: `tools/release.sh publish NOTES.txt`. NOMADs see nothing until then.
 - [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
 - [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (branch `nomad-wifi-switch`). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).

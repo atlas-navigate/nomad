@@ -288,7 +288,7 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
 
   NOMAD only accepts a version that is signed with this project's key and is newer than its own. If the new version does not start properly and run for a minute, the old one comes back by itself. It needs a charger, or a battery with at least 30%, and it does not start during directions.
 
-- **Over USB:** needed once, for the first version with the project's key in it. A NOMAD without it says so under Settings, Software update. The ready-to-load files work too, but they erase the settings. **The ones in this folder were built before the key existed.** To keep those, use [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html):
+- **Over USB:** only needed for the first version, or when a NOMAD says under Settings, Software update, that it can't update itself: then it was built without this project's key. The ready-to-load files have the key, but loading them erases the settings. To keep the settings, use [PlatformIO](https://docs.platformio.org/en/latest/core/installation/index.html):
 
   ```bash
   git pull
@@ -303,7 +303,7 @@ The Atlas needs release 0.1.4 or newer, and a browser that is added once: [atlas
 
 For whoever looks after this project. Releases are made and signed on your own PC, and the private key never leaves it.
 
-1. **Once:** run `tools/release.sh key` and choose a passphrase. It keeps the private key in `~/nomad-keys/` and puts the public half in `firmware/core/release_key.h`. Commit that file. **Keep a copy of the key and the passphrase somewhere safe:** without them, no NOMAD can ever be updated over Wi-Fi again.
+1. The signing key exists since 25 December 2026. Its public half is in `firmware/core/release_key.h`, and the private half is in `~/nomad-keys/` on the PC of the person who made it with `tools/release.sh key`. **Keep a copy of the key and the passphrase somewhere safe:** without them, no NOMAD can ever be updated over Wi-Fi again.
 2. Raise `NOMAD_VERSION` in `firmware/core/update.h`, commit and push.
 3. Write what is new in a text file, in a few plain lines. NOMAD shows them.
 4. `tools/release.sh try NOTES.txt` tests, builds and signs, and uploads nothing.

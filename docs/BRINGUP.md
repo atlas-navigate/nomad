@@ -181,7 +181,7 @@ Needs a phone with ATAK on the same Wi-Fi. A TAK Server is optional.
 
 ## 15. An update over Wi-Fi
 
-Only possible after `tools/release.sh key`, a build with that key loaded over USB, and a published release with a higher version.
+Needs a published release with a higher version than the one on NOMAD. The ready-to-load files have the project's key, so they can update themselves.
 
 1. The `program:` line at the start says which slot is used. Note it.
 2. Settings, Software update: install. The status line must show `wire GPIO... let go` while it writes.
