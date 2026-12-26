@@ -348,7 +348,7 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Routing, full US card | 2,000 random routes, all as fast as an exact search of the whole country. Average 1,967 km and 2,085 card reads; worst 4,792 |
 | Routes against another router | 841 routes between cities all over the lower 48, against [Valhalla](https://github.com/valhalla/valhalla) with the same road data. Typical difference in length: 0.2% or less. [Every difference over 10% is explained](docs/ROUTE_CHECK.md) |
 | US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
-| Search, full US card | 98 cities typed with their state, and 35 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most, as many as before version 1.2.0 |
+| Search, full US card | 98 cities typed with their state, and 35 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most. Version 1.1.1 needed 13 and 80 |
 | Saved places | Saving, renaming and deleting through the real screens, broken files, a full list |
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
@@ -361,7 +361,7 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | ATAK, same Wi-Fi | Two copies of NOMAD's code and a pretend ATAK phone on a network of their own. Messages compared both ways with [takproto](https://github.com/snstac/takproto). 100,000 broken messages under a memory checker |
 | ATAK, TAK Server | Two copies of NOMAD's code on [OpenTAKServer](https://github.com/brian7704/OpenTAKServer) 1.8.4: sign-in, positions, messages, receipts, and somebody leaving. Also on a server of our own that plays tricks: another server in its place, a wrong authority, 3,000 people at once, a certificate that runs out. Repeat the first with `python3 sim/test_tak.py work/test/tak_host ots` (needs podman) |
 | ATLAS's own tests | The same 7 fail on this PC with and without the patch. Installer and migration tests pass in Ubuntu 24.04 |
-| Screens | About 180 pictures, each looked at. Everything that can be tapped is at least 48 pixels |
+| Screens | About 200 pictures, each looked at when it was new or changed. Everything that can be tapped is at least 48 pixels |
 | Firmware | Builds for both chip versions |
 
 ### Tested on the board

@@ -19,6 +19,7 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 - [x] Publish version 1.1.1, which warns when the battery voltage is too high. On GitHub since 26 December 2026.
 - [ ] Publish version 1.2.0, with saved places and the better search: `tools/release.sh publish dist/NOTES-1.2.0.txt`. NOMADs see it only then.
 - [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
+- [ ] Measure the time from touch to picture on ATLAS's screen again, on a PC that does nothing else: `sim/test_view.py`. On 26 December 2026 the PC was busy, and both 1.1.1 (128 to 447 ms) and 1.2.0 (46 to 534 ms) missed the 250 ms.
 - [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (it is in Atlas's `main`, but newer than 0.1.4). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
 
 ## When ATLAS (the Jetson) is within reach

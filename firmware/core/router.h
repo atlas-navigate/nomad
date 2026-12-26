@@ -140,7 +140,7 @@ class Router {
       }
       for (uint32_t k = 0; k < have; k++) {
         const PlaceRec &r = some[k];
-        if (!(q.kinds >> r.kind & 1) || (q.state && !q.state->has(r.lat, r.lon))) {
+        if (!(q.kinds >> (r.kind & 7) & 1) || (q.state && !q.state->has(r.lat, r.lon))) {
           continue;
         }
         const float km = far(q, squeeze, r);
