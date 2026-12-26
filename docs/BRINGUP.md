@@ -93,18 +93,28 @@ This matters most. NOMAD's wire into the Heltec has no resistor, so it must be l
 
 ## 5. GPS
 
-1. Unplug USB. Connect the GPS: 3.3 V, ground, its TX to pin 22 (GPIO30), its RX to pin 20 (GPIO29).
-2. The status line changes from `gps: silent` to `gps: talking` within 10 seconds.
-3. Go outside, or to a window. Within a few minutes: `position ok`, and the clock on the home screen is right.
-4. GPS and compass shows the accuracy. Outside it should fall below 10 ft.
+1. **Measure before you connect.** The header also has 5 V, and that can destroy the GPS and NOMAD's data pins. With the GPS still off, plug in USB and measure the end of the wire that goes to the GPS's power pin (header pin 18) against the ground wire (pin 19). Don't let a probe touch two pins at once.
 
-If it stays `silent`: swap the two data wires, and measure 3.3 V at the module.
+   | Reading | Meaning |
+   |---|---|
+   | 3.2 to 3.4 V | Right |
+   | About 5 V | **Stop.** The wire is on the wrong pin |
+   | Below 0 V | **Stop.** Power and ground are swapped |
+   | Anything else | Stop, and check the wire and the solder joint |
+
+2. Unplug USB. Check the order of the GPS's pins on the seller's datasheet. Connect the GPS: 3.3 V, ground, its TX to pin 22 (GPIO30), its RX to pin 20 (GPIO29). Plug in USB.
+3. The status line changes from `gps: silent` to `gps: talking` within 10 seconds.
+4. Go outside, or to a window. Within a few minutes: `position ok`, and the clock on the home screen is right.
+5. GPS and compass shows the accuracy. Outside it should fall below 10 ft.
+
+If it stays `silent`: unplug USB and swap the two data wires. Then plug in and measure 3.3 V again, at the module.
 
 ## 6. Compass
 
-1. Unplug USB. Connect the compass: 3.3 V, ground, SDA to pin 4, SCL to pin 6.
-2. The report says `compass: ok`. **Touch must still work**, because both share those wires.
-3. GPS and compass, "Set up the compass". Follow the steps, then compare with a phone's compass.
+1. **Measure before you connect,** as in step 5: the compass's power wire (header pin 2) against its ground wire (pin 5). It must read 3.2 to 3.4 V. This pin is at the end of the header where the 5 V is.
+2. Unplug USB. Connect the compass: 3.3 V, ground, SDA to pin 4, SCL to pin 6. Plug in USB.
+3. The report says `compass: ok`. **Touch must still work**, because both share those wires.
+4. GPS and compass, "Set up the compass". Follow the steps, then compare with a phone's compass.
 
 ## 7. The Heltec on its own
 
@@ -152,6 +162,7 @@ Then send a message to a second Meshtastic radio, and one back.
 ## 11. Battery reading, still without a battery
 
 1. Home should say **No battery**. The status line shows the voltage NOMAD reads. Note it: with USB only, the board's charger may put a voltage there, and then NOMAD could show a percentage.
+   **More than 4400 mV is too high.** Unplug USB, note the number, and don't connect a battery until the cause is known. Versions newer than 1.1.0 say **Voltage too high** on the screen. Version 1.1.0 only says No battery, so look at the number. NOMAD can only warn: it can't switch the charger off.
 2. If you have a USB power meter, note the current with the screen on, with it off, with the mesh radio on, and while it sends. NOMAD's time-left estimate needs these numbers.
 
 ## 12. Routes and directions

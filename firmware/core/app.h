@@ -17,7 +17,7 @@
 #include "wifi_manager.h"
 namespace nomad {
 struct Status { int battery = 100; bool charging = false; bool sdOk = true, mapOk = true, roadsOk = true; AtlasLink::State atlas = AtlasLink::UNPAIRED; std::string atlasName, atlasHost, atlasWifi, pairCode; bool hour24 = false; bool radioOk = true;
-  bool wifiUp = false; std::string wifiName; TimeFrom timeFrom = NO_TIME; int millivolts = 0; std::string batteryLeft, wifiChip, wifiChipNew; int chipUpdate = -1; };      // chipUpdate: percent done, 101 finished, -1 not running, -2 failed
+  bool wifiUp = false; std::string wifiName; TimeFrom timeFrom = NO_TIME; int millivolts = 0; bool batteryHigh = false; std::string batteryLeft, wifiChip, wifiChipNew; int chipUpdate = -1; };      // chipUpdate: percent done, 101 finished, -1 not running, -2 failed
 // What the person chose on the Settings pages. The main program saves it and carries it out.
 struct Choices {
   uint8_t brightness = 80;                              // percent
@@ -363,8 +363,8 @@ class App {
   void drawDisplay(Gfx &g);
   void drawTime(Gfx &g);
   void drawBattery(Gfx &g);
-  std::string batteryText() const { return st.battery < 0 ? "No battery" : std::to_string(st.battery) + "%"; }
-  int warned_ = 100;
+  std::string batteryText() const { return st.batteryHigh ? "Voltage too high" : st.battery < 0 ? "No battery" : std::to_string(st.battery) + "%"; }
+  int warned_ = 100, high_ = 0;                         // high_: how many readings in a row were above BATTERY_MAX_MV
   bool wasEmpty_ = false;
   // ---- scanner
   int filter_ = 0;

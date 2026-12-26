@@ -133,7 +133,7 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 - **Wi-Fi:** join any 2.4 GHz network with a password or without. NOMAD works without Wi-Fi.
 - **Mesh radio:** your name, region, channels and the rest. Tap **Save to the radio**: the radio restarts, and NOMAD reads everything back to check it. Every radio on your mesh needs the same region, speed and channel key. Settings that would cut the radio off are locked.
 - **Transmit power stays between 1 and 22 dBm**, because of the mesh switch.
-- **Battery:** charge and time left are estimates from the voltage. They get better after the battery has been used from full to nearly empty once.
+- **Battery:** charge and time left are estimates from the voltage. They get better after the battery has been used from full to nearly empty once. Versions newer than 1.1.0 also warn when the voltage is too high (above 4.4 V). NOMAD can't switch the charger off, so unplug USB then.
 - **Software update** shows the version NOMAD has and installs a newer one: see [Updating later](#updating-later).
 - **Reset** erases what NOMAD saved. It does not touch the mesh radio or the map card.
 

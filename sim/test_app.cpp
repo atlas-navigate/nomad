@@ -157,6 +157,32 @@ int main() {
     }
     ok(b.st.battery == -1 && b.st.batteryLeft == "No battery", "no battery is said so");
   }
+  {
+    App b(r, m, mesh);
+    int woke = 0;
+    b.onBatteryLow = [&] { woke++; };
+    auto read = [&](int mv, int times) {
+      for (int i = 0; i < times; i++) {
+        b.ms += 5000;
+        b.onBattery(mv);
+      }
+    };
+    read(4200, 40);
+    ok(!woke && !b.st.batteryHigh, "a full battery raises no alarm");
+    read(4600, 1);
+    read(4200, 5);
+    ok(!woke && !b.st.batteryHigh, "one stray reading raises no alarm");
+    read(4600, 2);
+    ok(woke == 1 && b.st.batteryHigh, "above 4.4 V for two readings: NOMAD lights the screen and says so");
+    read(4600, 50);
+    read(4390, 5);
+    read(4600, 5);
+    ok(woke == 1 && b.st.batteryHigh, "and only once, also when it hovers around the limit");
+    read(3900, 10);
+    ok(!b.st.batteryHigh && b.st.battery > 0, "a normal voltage ends the alarm");
+    read(5000, 2);
+    ok(woke == 2, "and the next time it is said again");
+  }
 
   // ATLAS's page takes more from the battery than NOMAD's own screens, so less time is left while it is open.
   {

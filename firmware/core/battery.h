@@ -15,6 +15,7 @@ constexpr float USE_LIGHT_MA = 150;                     // the screen's light at
 constexpr float USE_ATLAS_MA = 90;                      // more while ATLAS is open
 constexpr float BATTERY_OHM = .15f;                     // battery, its protection and the plug: how far the voltage dips under load
 constexpr int BATTERY_EMPTY_MV = 3350;
+constexpr int BATTERY_MAX_MV = 4400;                    // no ordinary LiPo cell is ever above 4.2 V. The rest is for an inexact reading
 
 struct Load {
   bool screen = true, atlas = false;
@@ -69,7 +70,7 @@ class Battery {
   void sample(int mv, const Load &load, uint32_t ms) {
     float dt = last_ ? std::min((ms - last_) / 1000.f, 60.f) : 0;
     last_ = ms ? ms : 1;
-    if (mv < 2500 || mv > 4400 || std::abs(mv - before_) > 400) {                       // nothing there, or a loose or empty socket
+    if (mv < 2500 || mv > BATTERY_MAX_MV || std::abs(mv - before_) > 400) {                       // nothing there, or a loose or empty socket
       before_ = mv;
       steady_ = 0;
       if (++nonsense_ >= 2) {

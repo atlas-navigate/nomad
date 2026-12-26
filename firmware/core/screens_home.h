@@ -79,7 +79,7 @@ inline void App::drawHome(Gfx &g) {
   if (st.battery >= 0 && !st.batteryLeft.empty()) {
     charge += "   " + st.batteryLeft;
   }
-  card("Battery", charge, st.battery >= 0 && st.battery <= 15 && !st.charging ? RED : TXT, [this] { open(S_BATTERY); });
+  card("Battery", charge, st.batteryHigh || (st.battery >= 0 && st.battery <= 15 && !st.charging) ? RED : TXT, [this] { open(S_BATTERY); });
   int un = mesh.unread();
   card("Messages", un ? std::to_string(un) + " unread" : "None unread", un ? ORANGE : TXT, [this] {
     screen = MSGS;

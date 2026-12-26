@@ -295,6 +295,22 @@ inline void App::onBattery(int mv) {
       }
     }
   }
+  // NOMAD can't switch the charger off, so all it can do is say it, and light the screen for it.
+  if (mv > BATTERY_MAX_MV) {
+    high_++;
+  } else if (mv < BATTERY_MAX_MV - 100) {
+    high_ = 0;
+  }
+  if ((high_ >= 2) != st.batteryHigh) {
+    st.batteryHigh = high_ >= 2;
+    dirty = true;
+    if (st.batteryHigh) {
+      toast("Battery voltage too high. Unplug USB");
+      if (onBatteryLow) {
+        onBatteryLow();
+      }
+    }
+  }
   if (power.empty && !wasEmpty_ && onBatteryEmpty) {
     onBatteryEmpty();
   }
@@ -304,8 +320,11 @@ inline void App::drawBattery(Gfx &g) {
   page(g, "Battery");
   char v[16];
   snprintf(v, 16, "%d.%02d V", st.millivolts / 1000, st.millivolts % 1000 / 10);
+  if (st.batteryHigh) {
+    warning(g, "The battery voltage is too high. A battery should never be above 4.2 V. Unplug USB, then the battery if there is one. Don't connect a battery again until you know the cause.");
+  }
   row(g, "Charge", batteryText());
-  row(g, "Time left", st.batteryLeft.empty() ? "Working it out" : st.batteryLeft);
+  row(g, "Time left", st.batteryHigh ? "-" : st.batteryLeft.empty() ? "Working it out" : st.batteryLeft);
   row(g, "Voltage", st.millivolts ? v : "-");
   row(g, "Battery size", std::to_string(set.batteryMah) + " mAh", [this] {
     Entry e;

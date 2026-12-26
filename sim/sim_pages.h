@@ -427,6 +427,14 @@ struct Pages {                                          // a friend of App, so i
     shot("home_no_battery");
     go(App::S_BATTERY);
     shot("battery_none");
+    a.st.batteryHigh = true;
+    a.st.millivolts = 4630;
+    all("battery_high");
+    a.screen = App::HOME;
+    a.toast("Battery voltage too high. Unplug USB");
+    shot("home_battery_high");
+    a.ms += 60000;
+    a.tick();
     a.st = keep;
     go(App::SETTINGS);
     all("settings");
