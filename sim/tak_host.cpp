@@ -1,5 +1,6 @@
 // NOMAD's ATAK code on a PC: the same sockets and the same mbedTLS as on the phone. test_tak.py runs it.
 //   tak_host NAME ADDRESS PUBLIC_ROOTS.pem|-        commands on stdin, one per line; what happens goes to stdout as JSON
+#include <csignal>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -20,6 +21,7 @@ static std::string rest(std::istream &in) {
 
 int main(int, char **v) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
+  signal(SIGPIPE, SIG_IGN);                             // as on the phone: a write to a closed connection fails, and does not end the program
   static mbedtls_x509_crt roots;
   mbedtls_x509_crt_init(&roots);
   if (std::string(v[3]) != "-") {

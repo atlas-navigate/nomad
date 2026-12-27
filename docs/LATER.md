@@ -49,9 +49,10 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 
 - [ ] A license for this repository. The list of radio settings comes from Meshtastic's GPL-3.0 files, which may limit the choice.
 - [x] Whether the next map card gets house numbers: yes (27 December 2026), from the National Address Database and the Census Bureau, because OpenStreetMap has too few. A larger card is fine if it is needed.
-- [ ] Make the map card with house numbers: `card-tools/build_us_card.sh houses`, then `pack`, `test` and `dist`. Then put its real size in the README, MAP_CARD.md and the parts list: it may no longer fit on a 32 GB card.
-- [ ] `test_tak_net` allows 20 seconds to sign in. On 27 December 2026 that was once too short, while the firmware was being compiled on the same PC. By itself it passed 3 of 3 times.
+- [x] Make the map card with house numbers: 31.5 GB (27 December 2026). It needs a 64 GB card.
+- [ ] On the board: how long the list takes after typing an address. NOMAD reads the card up to about 430 times for its house numbers, and the screen stands still meanwhile. If that is too long, lower `MOST_READS` in `firmware/core/houses.h`.
+- [ ] `test_tak_net` allows 20 seconds to sign in. On 27 December 2026 that was once too short, while the firmware was being compiled on the same PC. By itself it passed 3 of 3 times. Another time the test program was ended by a write to a closed connection. It now ignores that signal, as the phone does.
 - [ ] Whether the next map card gets places that are drawn as buildings or areas, such as some malls and hospitals.
-- [ ] Whether to host the 28 GB map image. Without that, everybody builds it themselves.
+- [ ] Whether to host the 31.5 GB map image. Without that, everybody builds it themselves.
 - [ ] The open battery questions in the build guide, before a battery is fitted.
 - [ ] Before selling: have a lawyer check the map data and Meshtastic licenses.

@@ -145,6 +145,95 @@ inline const StateBox *stateAtEnd(const Words &w, size_t &used) {
 }
 inline bool allDigits(const std::string &s) { return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos; }
 
+// ---------------------------------------------------------------- one street, written in different ways
+// "US 191", "US Highway 191" and "U.S. Route 191" are one road, and so are "GA 20", "State Route 20" and "Highway 20".
+inline Words plainRoad(const Words &w) {
+  size_t n = 1;
+  while (n < w.size() && !isdigit((unsigned char)w[n][0])) {
+    n++;
+  }
+  if (n >= w.size()) {
+    return w;
+  }
+  const std::string &number = w[n];                     // "191" or "19a", but not "38th"
+  if (!allDigits(number) && !(isalpha((unsigned char)number.back()) && allDigits(number.substr(0, number.size() - 1)))) {
+    return w;
+  }
+  static const ShortForm OWNER[] = {{"us", "us"}, {"state", "state"}, {"sr", "state"}, {"sh", "state"}, {"county", "county"}, {"co", "county"}, {"cr", "county"}, {"township", "township"}, {"interstate", "interstate"}, {"fm", "fm"}};
+  size_t at = n;
+  bool road = false, highway = false;
+  while (at && (w[at - 1] == "highway" || w[at - 1] == "hwy" || w[at - 1] == "route" || w[at - 1] == "rte" || w[at - 1] == "road" || w[at - 1] == "rd")) {
+    at--;
+    road = true;
+    highway |= w[at] != "road" && w[at] != "rd";
+  }
+  std::string kind = highway ? "state" : "";
+  if (at) {
+    const std::string &owner = w[at - 1];
+    bool known = false;
+    for (auto &o : OWNER) {
+      if (owner == o.is && (road || owner != "co")) {    // "CO 7" is in Colorado, "Co Rd 7" in a county
+        kind = o.means;
+        known = true;
+      }
+    }
+    for (auto &s : STATE_BOXES) {
+      if (!known && owner == s.code && (road || owner != "ne")) {                        // "NE 5" is northeast
+        kind = "state";
+        known = true;
+      }
+    }
+    at -= known;
+  }
+  if (kind.empty()) {
+    return w;                                           // "Forest Road 12"
+  }
+  Words out(w.begin(), w.begin() + at);
+  out.push_back(kind);
+  out.insert(out.end(), w.begin() + n, w.end());
+  return out;
+}
+inline bool isSide(const std::string &s) {
+  for (auto &f : SIDES) {
+    if (s == f.means) {
+      return true;
+    }
+  }
+  return false;
+}
+// The same street with its directions left out or in another place: "East 38th Street South" is "E 38th St" in many lists. A street
+// without any can be the north or the south part of it.
+inline std::vector<Words> otherSides(const Words &name) {
+  const Words w = writtenOut(name);
+  Words base = w, sides;
+  std::vector<Words> all;
+  if (base.size() > 1 && isSide(base.back())) {
+    sides.push_back(base.back());
+    base.pop_back();
+    all.push_back(base);
+  }
+  if (base.size() > 1 && isSide(base[0])) {
+    sides.push_back(base[0]);
+    base.erase(base.begin());
+    all.push_back({w.begin() + 1, w.end()});
+    all.push_back(base);
+  }
+  if (sides.empty()) {
+    sides = {"north", "south", "east", "west"};
+  }
+  for (auto &s : sides) {
+    Words front = base, back = base;
+    front.insert(front.begin(), s);
+    back.push_back(s);
+    for (auto &one : {front, back}) {
+      if (one != w) {
+        all.push_back(one);
+      }
+    }
+  }
+  return all;
+}
+
 // The house number that the text starts with, taken off `w`. "31-10" as Queens writes it is 3110, and "12b" is 12. 0 when there is none.
 inline uint32_t takeHouseNumber(const char *text, Words &w) {
   if (w.size() < 2 || !isdigit((unsigned char)w[0][0])) {

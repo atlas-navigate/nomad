@@ -7,6 +7,7 @@
 #   card-tools/build_us_card.sh pack                  join all three into dist/nomad-us-map.img and check every byte
 #   card-tools/build_us_card.sh test                  the proofs on the finished image (about half an hour)
 #   card-tools/build_us_card.sh dist                  checksum, contents list and license, next to the image
+#   card-tools/build_us_card.sh progress              how far a run in another terminal is. Ctrl+C closes only this view
 #   card-tools/build_us_card.sh all                   everything above, one after another
 # Files being worked on live in work/, which git ignores.
 # Linux only. Needs: g++, zlib headers, Python 3, curl, systemd, and the pmtiles tool in work/pmtiles/ (github.com/protomaps/go-pmtiles).
@@ -168,8 +169,20 @@ NAD_URL="https://data.transportation.gov/download/fc2s-wawr/application/x-zip-co
 NOT_LOWER48="02|15|60|66|69|72|78"         # Alaska, Hawaii and the territories
 
 fetch_county() {
-  # A connection can die without a word, and curl would wait for it forever: 20 seconds of silence is enough.
-  curl -fsS --connect-timeout 15 --speed-limit 1000 --speed-time 20 --retry 8 --retry-delay 5 --retry-all-errors -o "$2/$1.part" "$3/$1" && unzip -tqq "$2/$1.part" > /dev/null && mv "$2/$1.part" "$2/$1"
+  local file="$1" folder="$2" year="$3" from
+  # Now and then the server has an error page in place of a county. Last year's file is nearly the same.
+  for from in "$year" $((year - 1)); do
+    # A connection can die without a word, and curl would wait for it forever: 20 seconds of silence is enough.
+    curl -fsS --connect-timeout 15 --speed-limit 1000 --speed-time 20 --retry 8 --retry-delay 5 --retry-all-errors -o "$folder/$file.part" \
+      "https://www2.census.gov/geo/tiger/TIGER$from/ADDRFEAT/${file/tl_$year/tl_$from}" || continue
+    if unzip -tqq "$folder/$file.part" > /dev/null 2>&1; then
+      [[ "$from" == "$year" ]] || echo "$file: not there, so the one from $from is used"
+      mv "$folder/$file.part" "$folder/$file"
+      return 0
+    fi
+  done
+  echo "$file: no good file, neither from $year nor from $((year - 1))" >&2
+  return 1
 }
 export -f fetch_county
 
@@ -209,7 +222,7 @@ fetch_houses() {
   # Two servers, so both at once. Four counties at a time, to be fair to a free server.
   fetch_addresses & local addresses=$!
   local failed=0
-  comm -23 "$HOUSES/counties.$year" <(cd "$HOUSES/census" && ls | sort) | xargs -r -P 4 -I{} bash -c 'fetch_county "$@"' _ {} "$HOUSES/census" "$url" || failed=1
+  comm -23 "$HOUSES/counties.$year" <(cd "$HOUSES/census" && ls | sort) | xargs -r -P 4 -I{} bash -c 'fetch_county "$@"' _ {} "$HOUSES/census" "$year" || failed=1
   wait $addresses || failed=1
   [[ $failed == 0 ]] || die "a download failed. Run this again to continue it"
   echo "$(wc -l < "$HOUSES/counties.$year") counties and the address database: downloaded"
@@ -300,11 +313,17 @@ prove() {
   mkdir -p "$bin" "$US/pictures"
   g++ -O2 -std=c++17 -pthread -o "$bin/test_card_us" "$HERE/sim/test_card.cpp" || die "test_card does not compile"
   g++ -O2 -std=c++17 -o "$bin/us_card_us" "$HERE/sim/us_card.cpp" -lz || die "us_card does not compile"
-  proof long "$bin/test_card_us" long "$IMAGE"
-  proof states "$bin/us_card_us" states "$IMAGE"
-  proof map "$bin/us_card_us" map "$IMAGE" "$US/pictures"
-  proof search "$bin/us_card_us" search "$IMAGE"
-  proof addresses "$bin/us_card_us" addresses "$IMAGE" 200 "$OSM"/us-*-"$(cat "$OSM/date")".osm.pbf
+  # These read the card a little at a time, so they run together. The routes need most of the memory, so they come last.
+  local jobs=() job failed=0
+  proof long "$bin/test_card_us" long "$IMAGE" & jobs+=($!)
+  proof states "$bin/us_card_us" states "$IMAGE" & jobs+=($!)
+  proof map "$bin/us_card_us" map "$IMAGE" "$US/pictures" & jobs+=($!)
+  proof search "$bin/us_card_us" search "$IMAGE" & jobs+=($!)
+  proof addresses "$bin/us_card_us" addresses "$IMAGE" 200 "$OSM"/us-*-"$(cat "$OSM/date")".osm.pbf & jobs+=($!)
+  for job in "${jobs[@]}"; do
+    wait "$job" || failed=1
+  done
+  [[ $failed == 0 ]] || die "a check failed"
   echo "Now 2,000 routes against an exact search of the whole country. Look at the pictures in work/us/pictures meanwhile"
   proof routes "$bin/test_card_us" routes "$IMAGE" 200 10 "${THREADS:-2}"
 }
@@ -364,7 +383,59 @@ EOF
   echo "dist/ is ready"
 }
 
+size_of() { stat -c %s "$1" 2>/dev/null || echo 0; }
+progress() {
+  set +e                                            # files come and go while this looks at them
+  local pid read all part name ready
+  while true; do
+    clear 2>/dev/null || true
+    echo "NOMAD map card, $(date +%T)"
+    echo
+    echo "1. Counties:         $(ls "$HOUSES"/census/*.zip 2>/dev/null | wc -l) of $(cat "$HOUSES"/counties.* 2>/dev/null | wc -l)"
+    if [[ -f "$HOUSES/nad.zip" ]]; then
+      echo "2. Address database: downloaded"
+    else
+      echo "2. Address database: $(( $(size_of "$HOUSES/nad.part") / 1000000 )) MB so far"
+    fi
+    if pid="$(pgrep -fo "unzip -p $HOUSES/nad.zip")"; then
+      read="$(awk '/^rchar/{print $2}' "/proc/$pid/io" 2>/dev/null || echo 0)"
+      echo "3. House numbers:    $(( ${read:-0} * 100 / $(size_of "$HOUSES/nad.zip") ))% read"
+    elif pgrep -f "housec-us $US/houses.new" > /dev/null; then
+      echo "3. House numbers:    sorting and writing"
+    else
+      echo "3. House numbers:    $([[ -f "$US/houses.nmh" ]] && echo "ready, $(( $(size_of "$US/houses.nmh") / 1000000 )) MB" || echo "not started")"
+    fi
+    all=$(( $(size_of "$US/roads.nmr") + $(size_of "$US/map.pmtiles") + $(size_of "$US/houses.nmh") ))
+    part="$(size_of "$IMAGE.part")"
+    ready=""                                          # an image from before these house numbers does not count, and neither do its checks
+    if (( part )); then
+      echo "4. Card image:       $(( part * 100 / all ))% written$( (( part >= all )) && echo ", now comparing every byte")"
+    elif [[ -f "$US/houses.nmh" && "$IMAGE" -nt "$US/houses.nmh" ]]; then
+      echo "4. Card image:       ready, $(size_of "$IMAGE") bytes"
+      ready=1
+    else
+      echo "4. Card image:       not started"
+    fi
+    echo "5. Checks:"
+    for name in long states map search addresses routes; do
+      if [[ -z "$ready" ]]; then
+        echo "     $name: waiting"
+      elif pgrep -f "_us $name $IMAGE" > /dev/null; then
+        echo "     $name: running"
+      elif [[ "$US/proof-$name.key" -nt "$IMAGE" ]]; then
+        echo "     $name: passed"
+      elif [[ "$US/proof-$name.txt" -nt "$IMAGE" ]]; then
+        echo "     $name: FAILED, see work/us/proof-$name.txt"
+      else
+        echo "     $name: waiting"
+      fi
+    done
+    sleep 2
+  done
+}
+
 case "${1:-}" in
+  progress) progress ;;
   download) download "${2:-}" ;;
   roads) roads ;;
   map) cut_map "${2:-}" ;;
@@ -373,5 +444,5 @@ case "${1:-}" in
   test) prove ;;
   dist) contents ;;
   all) download "${2:-}" && roads && (cut_map "${3:-}") && houses && pack && prove && contents ;;
-  *) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac; exit  # on the same line, so that changing this file during a long run does no harm

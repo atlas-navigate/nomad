@@ -84,6 +84,30 @@ int main() {
   same("Dexter Crse", "Dexter Course");
   same("SOUTH WASHINGTON Street", "South Washington Street");
   ok(censusHash("E Main St") != censusHash("W Main St"), "East and West Main Street are two streets");
+  same("US Hwy 191", "US 191");
+  same("US Hwy 191", "U.S. Route 191");
+  same("State Rte 20 Spur", "GA 20 Spur");
+  same("State Hwy 20", "Highway 20");
+  same("NC Hwy 54", "NC-54");
+  same("Co Rd 11", "County Route 11");
+  same("Co Rd 11", "CR 11");
+  same("S State Rte 121", "South State Road 121");
+  ok(censusHash("Co Rd 7") != streetHash(placeWords("CO 7")), "a county road is not a road of Colorado");
+  ok(censusHash("US Hwy 20") != censusHash("State Hwy 20"), "US 20 is not State Route 20");
+  for (const char *name : {"38th Street", "Forest Road 12", "NE 5th Street", "Road 7", "Main Street", "7", "Highway", ""}) {
+    ok(plainRoad(placeWords(name)) == placeWords(name), name);
+  }
+  auto sides = [](const char *map, const char *list) {
+    bool there = false;
+    for (auto &w : otherSides(placeWords(map))) {
+      there |= streetHash(w) == censusHash(list);
+    }
+    ok(there, map);
+  };
+  sides("East 38th Street South", "E 38th St");
+  sides("West Overland Road", "Overland Rd");
+  sides("Main Street", "N Main St");
+  sides("Highway 16 North", "N State Hwy 16");
 
   // ---- the Census: a block north of 40, -100, one with a corner, numbers that go down, both kinds on one side, and names that are no numbers
   string dbf, shp;

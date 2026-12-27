@@ -180,8 +180,12 @@ class Router {
   }
   int found(Place *out) {
     char t[160];
-    std::vector<Place> homes, streets;                // the streets that have the number come first
-    std::vector<double> off;                            // for each house: how far from the middle of its street, in meters
+    houses.newList();
+    std::vector<Place> homes;                           // the streets that have the number come first, when they are not in another part of the country
+    std::vector<std::pair<Words, Place>> rest;          // the others, with the names of their streets
+    std::vector<double> off;                            // for each home: how far from the middle of its street, in meters
+    Point best{};
+    std::vector<std::pair<Words, Place>> first;         // the street that fits best, with or without the number
     for (auto &c : foundTop_) {
       const PlaceRec r = place(c.i);
       Place p{};
@@ -190,17 +194,21 @@ class Router {
       p.at = {r.lat, r.lon};
       p.kind = r.kind;
       p.km = distM(findNear_, p.at) / 1000;
+      if (&c == &foundTop_[0]) {
+        best = p.at;
+      }
       Point door;
-      if (!houseNumber || r.kind != P_STREET || !houses.find(streetHash(placeWords(t)), houseNumber, r.lat, r.lon, door.lat, door.lon)) {
-        streets.push_back(p);
+      const Words name = placeWords(t);
+      if (first.empty()) {
+        first.push_back({name, p});
+      }
+      const bool there = distM(p.at, best) < TOWN_KM * 1000;
+      if (!houseNumber || r.kind != P_STREET || !there || houses.enough() || !houses.find(streetHash(name), houseNumber, r.lat, r.lon, door.lat, door.lon)) {
+        rest.push_back({name, p});
         continue;
       }
       const double from = distM(p.at, door);
-      const std::string name = p.label;
-      snprintf(p.label, sizeof p.label, "%s %s", houseTyped_.c_str(), name.c_str());
-      p.at = door;
-      p.km = distM(findNear_, door) / 1000;
-      p.house = true;
+      moveTo(p, door);
       // A long street is in the search many times. The same house is shown once, with the town of the closest one.
       auto twin = std::find_if(homes.begin(), homes.end(), [&](const Place &h) { return h.at.lat == door.lat && h.at.lon == door.lon; });
       if (twin == homes.end()) {
@@ -211,11 +219,37 @@ class Router {
         *twin = p;
       }
     }
-    Place p{};
-    if (homes.empty() && houseNumber && houses.ready() && houseInTown(p)) {
-      homes.push_back(p);
+    Place p{}, q{};
+    Point town{};
+    if (houseNumber && houses.ready()) {
+      if (homes.empty()) {
+        if (houseInTown(p, false, town) || houseOnOtherSide(rest, best, p) || houseInTown(p, true, town)) {
+          homes.push_back(p);
+        }
+      } else if (houseInTown(p, false, town) && distM(p.at, town) + 5000 < distM(homes[0].at, town)) {
+        homes.insert(homes.begin(), p);                 // the map has another name for the street in this town, and this name in the next one
+      } else {
+        double least = 1e18;
+        for (auto &h : homes) {
+          least = std::min(least, distM(h.at, best));
+        }
+        // The best street has the number only in the next town: "123 Main Street" is "123 South Main Street" in Salt Lake City.
+        if (least > 3000 && houseOnOtherSide(first, best, q) && distM(q.at, best) < least) {
+          homes.insert(homes.begin(), q);
+        }
+      }
     }
-    homes.insert(homes.end(), streets.begin(), streets.end());
+    for (auto &s : rest) {
+      if (int(homes.size()) >= shown_) {
+        break;
+      }
+      Place &far = s.second;
+      Point door;                                       // far away, and not looked up before now: it costs time, and most are never shown
+      if (houseNumber && !houses.enough() && far.kind == P_STREET && distM(far.at, best) >= TOWN_KM * 1000 && houses.find(streetHash(s.first), houseNumber, far.at.lat, far.at.lon, door.lat, door.lon)) {
+        moveTo(far, door);
+      }
+      homes.push_back(far);
+    }
     const int n = std::min<int>(shown_, homes.size());
     std::copy(homes.begin(), homes.begin() + n, out);
     return n;
@@ -232,31 +266,85 @@ class Router {
   std::string houseTyped_;                              // the house number as it was typed: "31-10"
   Words houseWords_;                                    // what was typed after it, without the state and the ZIP code
   const StateBox *houseState_ = nullptr;
+  void moveTo(Place &p, Point door) {
+    const std::string name = p.label;
+    snprintf(p.label, sizeof p.label, "%s %s", houseTyped_.c_str(), name.c_str());
+    p.at = door;
+    p.km = distM(findNear_, door) / 1000;
+    p.house = true;
+  }
+  // The number on a street with this name and other directions. The closest one counts, and `name` becomes that name.
+  bool otherSide(Words &name, Point near, int32_t reach, Point &door) {
+    const Words was = name;
+    double least = 1e18;
+    for (const Words &w : otherSides(was)) {
+      Point d;
+      if (houses.find(streetHash(w), houseNumber, near.lat, near.lon, d.lat, d.lon, reach) && distM(near, d) < least) {
+        least = distM(near, d);
+        door = d;
+        name = w;
+      }
+    }
+    return least < 1e18;
+  }
+  bool houseOnOtherSide(const std::vector<std::pair<Words, Place>> &streets, Point best, Place &p) {
+    int tried = 0;
+    for (auto &s : streets) {
+      if (s.second.kind != P_STREET || distM(s.second.at, best) > TOWN_KM * 1000) {
+        continue;
+      }
+      if (tried++ && (tried > 6 || houses.enough())) {  // the first one always gets its turn, with all its names
+        return false;
+      }
+      Words name = s.first;
+      Point door;
+      if (otherSide(name, s.second.at, Houses::REACH, door)) {
+        p = s.second;
+        if (name.size() > s.first.size()) {             // "Main Street" is "North Main Street" there: say so
+          const char *town = strchr(p.label, ',');
+          snprintf(p.label, sizeof p.label, "%s", (capitals(joined(name)) + (town ? std::string(town) : "")).c_str());
+        }
+        moveTo(p, door);
+        return true;
+      }
+    }
+    return false;
+  }
+  static std::string capitals(std::string s) {
+    for (size_t i = 0; i < s.size(); i++) {
+      if (!i || s[i - 1] == ' ') {
+        s[i] = char(toupper((unsigned char)s[i]));
+      }
+    }
+    return s;
+  }
   // Some streets have another name on the map than in their addresses, or none. Then the house is looked up by the words themselves:
   // the last ones are the town. Without a town it has to be near here.
-  bool houseInTown(Place &p) {
+  bool houseInTown(Place &p, bool anySide, Point &middle) {
     static constexpr int32_t REACH = int32_t(TOWN_KM / 111.2f * 1e6f);
     const size_t n = houseWords_.size();
     for (size_t k = std::min<size_t>(3, n ? n - 1 : 0) + 1; k-- > 0;) {
-      const Words street(houseWords_.begin(), houseWords_.end() - k), town(houseWords_.end() - k, houseWords_.end());
+      Words street(houseWords_.begin(), houseWords_.end() - k);
+      const Words town(houseWords_.end() - k, houseWords_.end());
       std::vector<Town> towns;
       if (k) {
         towns = townsNamed(town, houseState_);
       } else if (n && !houseState_) {
         towns.push_back({findNear_, squeezeAt(findNear_), 0});
       }
+      if (anySide && towns.size() > 2) {
+        towns.resize(2);
+      }
       for (const Town &t : towns) {
-        if (houses.find(streetHash(street), houseNumber, t.at.lat, t.at.lon, p.at.lat, p.at.lon, REACH)) {
-          std::string name = joined(writtenOut(street)) + (k ? ", " + joined(town) : "");
-          for (size_t i = 0; i < name.size(); i++) {
-            if (!i || name[i - 1] == ' ') {
-              name[i] = char(toupper((unsigned char)name[i]));
-            }
-          }
-          snprintf(p.label, sizeof p.label, "%s %s", houseTyped_.c_str(), name.c_str());
+        if (houses.enough()) {
+          return false;
+        }
+        Point door;
+        if (anySide ? otherSide(street, t.at, REACH, door) : houses.find(streetHash(street), houseNumber, t.at.lat, t.at.lon, door.lat, door.lon, REACH)) {
+          snprintf(p.label, sizeof p.label, "%s", (capitals(joined(writtenOut(street))) + (k ? ", " + capitals(joined(town)) : "")).c_str());
           p.kind = P_STREET;
-          p.km = distM(findNear_, p.at) / 1000;
-          p.house = true;
+          middle = t.at;
+          moveTo(p, door);
           return true;
         }
       }
@@ -348,7 +436,7 @@ class Router {
   }
   // The most likely towns with this name. Many: there are over a hundred Washingtons, and the big one is far from most people.
   std::vector<Town> townsNamed(const Words &w, const StateBox *state) {
-    std::vector<Town> towns;
+    std::vector<Town> towns, others;                    // others: "Long Island City" is on the map only as a station
     const float squeeze = squeezeAt(findNear_);
     for (Names n : meant(w, halfTyped_, false)) {
       if (n.whole == n.at && n.end - n.at > 2048) {
@@ -359,11 +447,14 @@ class Router {
         continue;
       }
       for (auto &p : r) {
-        if (p.kind == P_CITY && (!state || state->has(p.lat, p.lon))) {
+        if ((p.kind == P_CITY || (w.size() > 1 && p.kind != P_STREET)) && (!state || state->has(p.lat, p.lon))) {
           const Point at{p.lat, p.lon};
-          towns.push_back({at, squeezeAt(at), (kmFrom(findNear_, squeeze, p) + 1) * weight(p)});
+          (p.kind == P_CITY ? towns : others).push_back({at, squeezeAt(at), (kmFrom(findNear_, squeeze, p) + 1) * weight(p)});
         }
       }
+    }
+    if (towns.empty()) {
+      towns = std::move(others);
     }
     std::sort(towns.begin(), towns.end(), [](const Town &a, const Town &b) { return a.far < b.far; });
     if (towns.size() > 16) {

@@ -25,7 +25,7 @@ static_assert(sizeof(HouseBlock) == 24, "packing");
 // The same for "Wisconsin Ave NW" and "Wisconsin Avenue Northwest". The compiler and the phone must agree on this.
 inline uint32_t streetHash(const Words &name) {
   uint32_t h = 2166136261u;
-  for (unsigned char c : joined(writtenOut(name))) {
+  for (unsigned char c : joined(plainRoad(writtenOut(name)))) {
     h = (h ^ c) * 16777619u;
   }
   return h;
@@ -41,6 +41,9 @@ class Houses {
     return ready_;
   }
   bool ready() const { return ready_; }
+  // The screen stands still while a list of results looks for houses. After too many reads for one list no other street is tried.
+  void newList() { before_ = store.reads; }
+  bool enough() const { return store.reads - before_ > MOST_READS; }
   // Where this number is, on the street with this name that is closest to a point, and not further away than `reach` (1e-6 degrees).
   bool find(uint32_t street, uint32_t number, int32_t lat, int32_t lon, int32_t &atLat, int32_t &atLon, int32_t reach = REACH) {
     if (!ready_) {
@@ -62,7 +65,7 @@ class Houses {
     }
     const float squeeze = cosf(lat * 1e-6f * float(M_PI / 180));
     float best = float(reach);
-    std::vector<HouseBlock> some(170);                  // about a page
+    std::vector<HouseBlock> some(170);                  // about a page, and then 16 KB at a time
     while (lo < in[1]) {
       const uint32_t have = std::min<uint32_t>(some.size(), in[1] - lo);
       if (!store.readRaw(H_.blocks.off + sizeof(HouseBlock) * uint64_t(lo), some.data(), have * sizeof(HouseBlock))) {
@@ -87,13 +90,16 @@ class Houses {
         }
       }
       lo += have;
+      some.resize(680);
     }
     return best < reach;
   }
 
  private:
   static constexpr float GUESS = 9000;                  // 1 km: a real place wins from one on a line, unless that is another town's street
+  static constexpr uint32_t MOST_READS = 300;           // measured with 27,502 addresses: without a limit no more of them are found
   HousesHeader H_{};
+  uint32_t before_ = 0;
   bool ready_ = false;
 };
 }  // namespace nomad

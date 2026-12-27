@@ -193,7 +193,8 @@ static const Typed TYPED[] = {
     {"1600 pennsylvania ave nw washington dc", 38.899, -77.035, 8, "Pennsylvania Avenue Northwest"},
     {"1600 Pennsylvania Ave NW, Washington, DC 20500", 38.899, -77.035, 8, "Pennsylvania Avenue Northwest"},
     {"sunset blvd los angeles", 34.09, -118.33, 40, "Sunset Boulevard"},
-    {"123 main street salt lake city", 40.761, -111.891, 40, "Main Street"},
+    {"123 main street salt lake city", 40.7666, -111.891, 40, "South Main Street"},    // the map says Main Street, the addresses are on South Main Street
+    {"123 south main street salt lake city", 40.7666, -111.891, 40, "South Main Street"},
     {"main st st louis", 38.627, -90.199, 40, "Main Street"},
     {"main street springfield il", 39.782, -89.650, 40, "Main Street"},
     {"pennsylvania ave washington dc", 38.899, -77.035, 12, "Pennsylvania Avenue"},

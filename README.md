@@ -52,7 +52,7 @@ You can type a place the way you would say it:
 | An address | `1600 pennsylvania ave nw washington dc`, `31-10 thomson ave long island city` |
 | Coordinates | `38.8977, -77.0365` |
 
-**House numbers need a map card made with version 1.3.0 or later.** Where the National Address Database knows a house, NOMAD goes to its real place. Elsewhere the Census Bureau only says which numbers a block has, so NOMAD works out where on the block yours should be: usually the right part of the street, not always the right door. If the number is not on the card, NOMAD shows the street and says so. New housing developments are the most likely to be missing. The search does not correct spelling, and places that OpenStreetMap only has as a building or an area, such as some malls and hospitals, are not in it.
+**House numbers need a map card made with version 1.3.0 or later.** Where the National Address Database knows a house, NOMAD goes to its real place. Elsewhere the Census Bureau only says which numbers a block has, so NOMAD works out where on the block yours should be: usually the right part of the street, not always the right door. If the number is not on the card, NOMAD shows the street and says so. Of 55,002 real addresses, NOMAD found 95% with their number, half of them within 2 meters and 1.7% more than 1 km off. It is weaker in some states, such as Georgia and Louisiana (70%) and Idaho (75%). New housing developments are the most likely to be missing. The search does not correct spelling, and places that OpenStreetMap only has as a building or an area, such as some malls and hospitals, are not in it.
 
 #### Saved places
 
@@ -171,7 +171,7 @@ This puts the software on a NOMAD, from nothing to a working map. You need:
 | | |
 |---|---|
 | Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [schematic](hardware/NOMAD_schematic.pdf) |
-| Map card | A 32 GB microSD card marked A1, and a card reader. The map takes 28.1 GB. A larger card works too |
+| Map card | A 64 GB microSD card marked A1, and a card reader. The map with its house numbers takes 31.5 GB. A larger card works too |
 | Cable | USB-C, one that carries data |
 | Computer | Windows, Mac or Linux for the firmware and the card. **Making the map image needs Linux** |
 | Programs | [Python 3](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads) and [balenaEtcher](https://etcher.balena.io) |
@@ -241,17 +241,17 @@ On Windows, type `py` where it says `python3`. If Linux refuses with "externally
 
 ### Step 4: Get the map image
 
-The image, `nomad-us-map.img`, holds the roads, the place search and the drawn map of the lower 48 states and Washington, D.C. It is 28.1 GB, so it is not on GitHub. If somebody gave you the image, put it in a folder `dist` together with its `SHA256SUMS` and go on with step 5.
+The image, `nomad-us-map.img`, holds the roads, the search with its house numbers and the drawn map of the lower 48 states and Washington, D.C. It is 31.5 GB, so it is not on GitHub. If somebody gave you the image, put it in a folder `dist` together with its `SHA256SUMS` and go on with step 5.
 
-To make it yourself you need Linux on an ordinary (x86-64) PC, about 150 GB of free disk and 9 GB of free memory. It downloads about 32 GB.
+To make it yourself you need Linux on an ordinary (x86-64) PC, about 170 GB of free disk and 9 GB of free memory. It downloads about 43 GB.
 
 1. Install what it needs (Ubuntu or Debian):
 
    ```bash
-   sudo apt install g++ zlib1g-dev python3 curl
+   sudo apt install g++ zlib1g-dev python3 curl unzip
    ```
 
-   On Fedora: `sudo dnf install gcc-c++ zlib-ng-compat-devel python3 curl`
+   On Fedora: `sudo dnf install gcc-c++ zlib-ng-compat-devel python3 curl unzip`
 
 2. Get the map cutting tool:
 
@@ -266,7 +266,7 @@ To make it yourself you need Linux on an ordinary (x86-64) PC, about 150 GB of f
    card-tools/build_us_card.sh all
    ```
 
-It downloads the newest data, builds the road network, cuts out the map, packs both, and then tests the result with 2,000 routes. On a small laptop, the building took about 50 minutes and the testing about 25, on top of the downloads. If it stops for any reason, run the same command again: it continues where it was. The result is in `dist/`: the image, its checksum, and `MAP_CONTENTS.md`, which says what is in it.
+It downloads the newest data, builds the road network, cuts out the map, collects the house numbers, packs everything, and then tests the result with 2,000 routes. On a small laptop, the building took about an hour and the testing about 25, on top of the downloads. If it stops for any reason, run the same command again: it continues where it was. The result is in `dist/`: the image, its checksum, and `MAP_CONTENTS.md`, which says what is in it.
 
 ### Step 5: Write the map card
 
@@ -349,8 +349,8 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Routing, full US card | 2,000 random routes, all as fast as an exact search of the whole country. Average 1,967 km and 2,085 card reads; worst 4,792 |
 | Routes against another router | 841 routes between cities all over the lower 48, against [Valhalla](https://github.com/valhalla/valhalla) with the same road data. Typical difference in length: 0.2% or less. [Every difference over 10% is explained](docs/ROUTE_CHECK.md) |
 | US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
-| Search, full US card | 98 cities typed with their state, and 35 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most. Version 1.1.1 needed 13 and 80 |
-| House numbers | Files made for the test, with corners, numbers that go down, flats and damaged data. The way from the source files to a typed address |
+| Search, full US card | 98 cities typed with their state, and 37 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most. Version 1.1.1 needed 13 and 80 |
+| House numbers | Files made for the test, with corners, numbers that go down, flats and damaged data. The way from the source files to a typed address. On the full US card: 55,002 addresses from OpenStreetMap, 95% found with their number |
 | Saved places | Saving, renaming and deleting through the real screens, broken files, a full list |
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
@@ -395,7 +395,7 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
 | `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |
-| `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 28 GB |
+| `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 31.5 GB |
 | `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [what is left to do](docs/LATER.md) |
 | `atlas/` | Patch for Atlas Control: the link with NOMAD, and ATLAS's own screen on NOMAD |
 | `tools/` | Makes, signs and publishes a new version |
