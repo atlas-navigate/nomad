@@ -168,7 +168,8 @@ NAD_URL="https://data.transportation.gov/download/fc2s-wawr/application/x-zip-co
 NOT_LOWER48="02|15|60|66|69|72|78"         # Alaska, Hawaii and the territories
 
 fetch_county() {
-  curl -fsS --retry 8 --retry-delay 5 --retry-all-errors -o "$2/$1.part" "$3/$1" && unzip -tqq "$2/$1.part" > /dev/null && mv "$2/$1.part" "$2/$1"
+  # A connection can die without a word, and curl would wait for it forever: 20 seconds of silence is enough.
+  curl -fsS --connect-timeout 15 --speed-limit 1000 --speed-time 20 --retry 8 --retry-delay 5 --retry-all-errors -o "$2/$1.part" "$3/$1" && unzip -tqq "$2/$1.part" > /dev/null && mv "$2/$1.part" "$2/$1"
 }
 export -f fetch_county
 
@@ -177,7 +178,13 @@ fetch_addresses() {
   if [[ -f "$HOUSES/nad.zip" ]]; then
     return 0
   fi
-  curl -fsSL --retry 20 --retry-delay 10 --retry-all-errors -C - -o "$HOUSES/nad.part" "$NAD_URL" || true
+  # A new connection goes on where the last one stopped. curl's own --retry would throw away what it had.
+  local try
+  for try in {1..200}; do
+    curl -fsSL --connect-timeout 15 --speed-limit 100000 --speed-time 20 -C - -o "$HOUSES/nad.part" "$NAD_URL" && break
+    unzip -Zt "$HOUSES/nad.part" > /dev/null 2>&1 && break
+    sleep 3
+  done
   unzip -Zt "$HOUSES/nad.part" > /dev/null 2>&1 || die "the address database is not complete"
   mv "$HOUSES/nad.part" "$HOUSES/nad.zip"
 }
