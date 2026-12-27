@@ -4,6 +4,7 @@
 # ATLAS's page on NOMAD (test_view) also needs podman, bubblewrap, libjpeg, and VIEW_BROWSER: the chrome-headless-shell that
 # "playwright install chromium-headless-shell" downloads. Without them that one test is skipped, and says so.
 # Needs g++, zlib, OpenSSL headers, and Python with: osmium shapely mercantile mapbox_vector_tile pmtiles meshtastic takproto
+# HOUSES: the Census file with the house numbers of that region. Without it the test card has none, as cards from before 2027.
 # PYTHON and ATLAS_PYTHON choose the Python programs. ATLAS_PYTHON needs ATLAS's own requirements, plus pynacl and cryptography.
 # Results stay in work/test (NOMAD_TEST_DIR), and the screen pictures in work/test/shots.
 set -uo pipefail
@@ -54,6 +55,7 @@ export -f build
 export B
 {
   echo "nomadc ../card-tools/nomadc.cpp -lz"
+  echo "housec ../card-tools/housec.cpp -lz -pthread"
   echo "mesh_echo mesh_echo.cpp"
   echo "link_host link_host.cpp -lcrypto"
   echo "radio_host radio_host.cpp"
@@ -67,17 +69,23 @@ export B
     libs=""
     [[ $t == test_seal.cpp || $t == test_update.cpp ]] && libs="-lcrypto"
     [[ $t == test_card.cpp ]] && libs="-pthread"
+    [[ $t == test_houses.cpp ]] && libs="-lz -pthread"
     echo "${t%.cpp} $t $libs"
   done
 } | xargs -P "$JOBS" -I{} bash -c 'build {}' 2> "$B/log/build.txt" || { cat "$B/log/build.txt"; echo "BUILD FAILED"; exit 1; }
 
 # ---- the small test card. It depends only on the extract and the card tools, so it is kept between runs.
-CARD_KEY="$(cat "$OSM" ../card-tools/{nomadc.cpp,big.h,pbf.h,demo_tiles.py,nomad_card.py} ../firmware/core/roads_format.h | sha256sum)"
+HOUSES="${HOUSES:-$ROOT/work/us/houses/census/tl_2026_11001_addrfeat.zip}"      # Washington, D.C.
+[[ -f "$HOUSES" ]] || HOUSES=""
+CARD_KEY="$(cat "$OSM" ${HOUSES:+"$HOUSES"} ../card-tools/{nomadc.cpp,housec.cpp,big.h,pbf.h,demo_tiles.py,nomad_card.py} ../firmware/core/{roads_format,houses,place_query}.h | sha256sum)"
 if [[ "$(cat "$B/card.key" 2>/dev/null)" != "$CARD_KEY" ]]; then
   "$B/nomadc" "$B/r.nmr" test "$OSM" & roads=$!
   "$PYTHON" ../card-tools/demo_tiles.py "$OSM" "$B/m.pmtiles" & map=$!
   wait $roads && wait $map || { echo "CARD FAILED"; exit 1; }
-  "$PYTHON" ../card-tools/nomad_card.py --roads "$B/r.nmr" --map "$B/m.pmtiles" --out "$B/nomad.img" || exit 1
+  if [[ -n "$HOUSES" ]]; then
+    "$B/housec" "$B/h.nmh" test "$HOUSES" || { echo "CARD FAILED"; exit 1; }
+  fi
+  "$PYTHON" ../card-tools/nomad_card.py --roads "$B/r.nmr" --map "$B/m.pmtiles" ${HOUSES:+--houses "$B/h.nmh"} --out "$B/nomad.img" || exit 1
   echo "$CARD_KEY" > "$B/card.key"
 fi
 
@@ -119,6 +127,10 @@ run test_update_e2e "$PYTHON" test_update.py "$B/update_host" &
 if [[ -n "$TAK" ]]; then
   throttle
   run test_tak_net "$PYTHON" test_tak.py "$B/tak_host" &
+fi
+if [[ -n "$HOUSES" ]]; then
+  throttle
+  run test_addresses "$B/us_card" addresses "$B/nomad.img" 5 "$OSM" &
 fi
 throttle
 run sim "$B/sim" "$B/nomad.img" "$B/shots" &

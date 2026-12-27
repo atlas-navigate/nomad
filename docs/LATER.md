@@ -6,7 +6,7 @@ As of 26 December 2026. The software is finished and tested on a PC. What is lef
 
 Nothing has run on real hardware yet, so expect some fixes. **Use USB power, with the battery unplugged.**
 
-- [ ] Get a 32 GB microSD card marked A1 and write the map to it: [MAP_CARD.md](MAP_CARD.md).
+- [ ] Get a microSD card marked A1, 64 GB because of the house numbers, and write the map to it: [MAP_CARD.md](MAP_CARD.md).
 - [ ] First power-on, from step 1 of [BRINGUP.md](BRINGUP.md).
 - [ ] Add one part at a time: map card, GPS, compass, Heltec, then Wi-Fi and Bluetooth. Measure the wire to the Heltec before connecting it.
 - [ ] Measure speed, memory and power use, and fix what turns up.
@@ -48,7 +48,10 @@ Nothing has been installed on it. **Ask the owner before connecting or installin
 ## To decide
 
 - [ ] A license for this repository. The list of radio settings comes from Meshtastic's GPL-3.0 files, which may limit the choice.
-- [ ] Whether the next map card gets house numbers, and places that are drawn as buildings or areas. OpenStreetMap has few house numbers in many parts: in Delaware, about 1 in 4 named streets has any. It needs a new image, and the card written again.
+- [x] Whether the next map card gets house numbers: yes (27 December 2026), from the National Address Database and the Census Bureau, because OpenStreetMap has too few. A larger card is fine if it is needed.
+- [ ] Make the map card with house numbers: `card-tools/build_us_card.sh houses`, then `pack`, `test` and `dist`. Then put its real size in the README, MAP_CARD.md and the parts list: it may no longer fit on a 32 GB card.
+- [ ] `test_tak_net` allows 20 seconds to sign in. On 27 December 2026 that was once too short, while the firmware was being compiled on the same PC. By itself it passed 3 of 3 times.
+- [ ] Whether the next map card gets places that are drawn as buildings or areas, such as some malls and hospitals.
 - [ ] Whether to host the 28 GB map image. Without that, everybody builds it themselves.
 - [ ] The open battery questions in the build guide, before a battery is fitted.
 - [ ] Before selling: have a lawyer check the map data and Meshtastic licenses.

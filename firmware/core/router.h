@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <vector>
+#include "houses.h"
 #include "page_store.h"
 #include "place_query.h"
 namespace nomad {
@@ -17,7 +18,7 @@ struct Snap { uint32_t road = NONE, twin = NONE; float frac = 0, dist = 1e9; Poi
 
 class Router {
  public:
-  Header H{}; PageStore store; uint32_t settled = 0;
+  Header H{}; PageStore store; Houses houses; uint32_t settled = 0;
   template <class S> bool open(S src, uint32_t cachePages) { return store.open(src, cachePages) && header(); }
   bool open(ReadAt r, uint32_t cachePages, void *(*alloc)(size_t)) { return store.open(r, cachePages, alloc) && header(); }
   bool header() { return store.readRaw(0, &H, sizeof H) && H.magic == ROADS_MAGIC && H.version == 1; }
@@ -78,7 +79,7 @@ class Router {
     return false;
   }
   bool broken = false;
-  struct Place { char label[96]; Point at; uint8_t kind; float km; };
+  struct Place { char label[96]; Point at; uint8_t kind; float km; bool house = false; };                       // house: at the number that was typed
   // Search over cities, streets and named places by the start of their name, closest and most important first. In slices, because two
   // letters can match 300,000 places: find(), then findMore() until it returns false, then found().
   // The text can also name a town or a state after the place, or a house number before it: every way to read it is a Reading.
@@ -87,7 +88,7 @@ class Router {
     readings_.clear();
     reading_ = 0;
     findNear_ = near;
-    houseNumber = false;
+    houseNumber = 0;
     const Words typed = placeWords(text);
     if (typed.empty()) {
       return;
@@ -107,28 +108,36 @@ class Router {
     if (w.size() > 2 && w.back().size() == 5 && allDigits(w.back())) {
       w.pop_back();                                     // a ZIP code
     }
-    const bool number = w.size() > 1 && allDigits(w[0]);
+    const uint32_t number = takeHouseNumber(text, w);
     if (number) {
-      w.erase(w.begin());
       kinds &= 1 << P_STREET;
     }
     if (!kinds) {
       return;
     }
-    const size_t before = readings_.size();
     size_t used = 0;
     const StateBox *state = stateAtEnd(w, used);
+    if (number) {
+      houseNumber = number;
+      text += strspn(text, " ");
+      houseTyped_.assign(text, strcspn(text, " ,"));
+      houseWords_.assign(w.begin(), w.end() - used);
+      houseState_ = state;
+    }
     if (state) {
       understand({w.begin(), w.end() - used}, state, true, kinds);
     }
     if (!state || w.back().size() > 2) {                // "Washington" can be the town as well as the state, "WA" can't
       understand(w, nullptr, number, kinds);
     }
-    houseNumber = number && readings_.size() > before;
   }
-  bool houseNumber = false;                             // the text began with a house number. The card has none, so streets were searched without it
+  uint32_t houseNumber = 0;                             // the text began with it. Streets are searched without it, and found() looks for the house
   // The US has thousands of Main Streets, so every match is weighed. That needs no names, only these small records, read in one go.
   bool findMore(uint32_t most, int max) {
+    shown_ = max;
+    if (houseNumber && houses.ready()) {
+      max *= 4;                                         // the nearest Main Streets may not have this number
+    }
     std::vector<PlaceRec> some(512);
     const float squeeze = squeezeAt(findNear_);
     while (reading_ < readings_.size() && most) {
@@ -171,17 +180,45 @@ class Router {
   }
   int found(Place *out) {
     char t[160];
-    int k = 0;
+    std::vector<Place> homes, streets;                // the streets that have the number come first
+    std::vector<double> off;                            // for each house: how far from the middle of its street, in meters
     for (auto &c : foundTop_) {
-      PlaceRec r = place(c.i);
+      const PlaceRec r = place(c.i);
+      Place p{};
       str(H.placeText, r.text, t, sizeof t);
-      str(H.placeText, r.text + strlen(t) + 1, out[k].label, sizeof out[k].label);
-      out[k].at = {r.lat, r.lon};
-      out[k].kind = r.kind;
-      out[k].km = distM(findNear_, out[k].at) / 1000;
-      k++;
+      str(H.placeText, r.text + strlen(t) + 1, p.label, sizeof p.label);
+      p.at = {r.lat, r.lon};
+      p.kind = r.kind;
+      p.km = distM(findNear_, p.at) / 1000;
+      Point door;
+      if (!houseNumber || r.kind != P_STREET || !houses.find(streetHash(placeWords(t)), houseNumber, r.lat, r.lon, door.lat, door.lon)) {
+        streets.push_back(p);
+        continue;
+      }
+      const double from = distM(p.at, door);
+      const std::string name = p.label;
+      snprintf(p.label, sizeof p.label, "%s %s", houseTyped_.c_str(), name.c_str());
+      p.at = door;
+      p.km = distM(findNear_, door) / 1000;
+      p.house = true;
+      // A long street is in the search many times. The same house is shown once, with the town of the closest one.
+      auto twin = std::find_if(homes.begin(), homes.end(), [&](const Place &h) { return h.at.lat == door.lat && h.at.lon == door.lon; });
+      if (twin == homes.end()) {
+        homes.push_back(p);
+        off.push_back(from);
+      } else if (from < off[twin - homes.begin()]) {
+        off[twin - homes.begin()] = from;
+        *twin = p;
+      }
     }
-    return k;
+    Place p{};
+    if (homes.empty() && houseNumber && houses.ready() && houseInTown(p)) {
+      homes.push_back(p);
+    }
+    homes.insert(homes.end(), streets.begin(), streets.end());
+    const int n = std::min<int>(shown_, homes.size());
+    std::copy(homes.begin(), homes.begin() + n, out);
+    return n;
   }
   int search(const char *text, Point near, Place *out, int max) {
     find(text, near);
@@ -192,6 +229,41 @@ class Router {
  private:
   struct Found { float s; uint32_t i; };
   std::vector<Found> foundTop_;
+  std::string houseTyped_;                              // the house number as it was typed: "31-10"
+  Words houseWords_;                                    // what was typed after it, without the state and the ZIP code
+  const StateBox *houseState_ = nullptr;
+  // Some streets have another name on the map than in their addresses, or none. Then the house is looked up by the words themselves:
+  // the last ones are the town. Without a town it has to be near here.
+  bool houseInTown(Place &p) {
+    static constexpr int32_t REACH = int32_t(TOWN_KM / 111.2f * 1e6f);
+    const size_t n = houseWords_.size();
+    for (size_t k = std::min<size_t>(3, n ? n - 1 : 0) + 1; k-- > 0;) {
+      const Words street(houseWords_.begin(), houseWords_.end() - k), town(houseWords_.end() - k, houseWords_.end());
+      std::vector<Town> towns;
+      if (k) {
+        towns = townsNamed(town, houseState_);
+      } else if (n && !houseState_) {
+        towns.push_back({findNear_, squeezeAt(findNear_), 0});
+      }
+      for (const Town &t : towns) {
+        if (houses.find(streetHash(street), houseNumber, t.at.lat, t.at.lon, p.at.lat, p.at.lon, REACH)) {
+          std::string name = joined(writtenOut(street)) + (k ? ", " + joined(town) : "");
+          for (size_t i = 0; i < name.size(); i++) {
+            if (!i || name[i - 1] == ' ') {
+              name[i] = char(toupper((unsigned char)name[i]));
+            }
+          }
+          snprintf(p.label, sizeof p.label, "%s %s", houseTyped_.c_str(), name.c_str());
+          p.kind = P_STREET;
+          p.km = distM(findNear_, p.at) / 1000;
+          p.house = true;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  int shown_ = 0;                                       // how many the caller of findMore has room for
   static constexpr uint8_t ALL_KINDS = 255;
   static constexpr float TOWN_KM = 40;                  // how far from the middle of a town a place still counts as in it
   struct Names { uint32_t at, whole, end; };            // places whose name starts with some text. Up to `whole` it is the entire name

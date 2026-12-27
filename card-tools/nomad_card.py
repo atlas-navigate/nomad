@@ -9,8 +9,8 @@ import argparse, os, struct, sys
 START, PAGE = 1 << 20, 4096
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--roads', required=True); p.add_argument('--map', required=True); p.add_argument('--out', required=True); p.add_argument('--yes', action='store_true'); a = p.parse_args()
-    files = [('roads', a.roads, b'NMR1'), ('map', a.map, b'PMTiles')]
+    p.add_argument('--roads', required=True); p.add_argument('--map', required=True); p.add_argument('--houses'); p.add_argument('--out', required=True); p.add_argument('--yes', action='store_true'); a = p.parse_args()
+    files = [('roads', a.roads, b'NMR1'), ('map', a.map, b'PMTiles')] + ([('houses', a.houses, b'NMH1')] if a.houses else [])
     off, ent = PAGE, []
     for name, path, magic in files:
         with open(path, 'rb') as f:

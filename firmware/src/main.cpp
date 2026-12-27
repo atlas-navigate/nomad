@@ -344,6 +344,9 @@ void setup() {
   Serial.begin(115200); prefs.begin("nomad"); LittleFS.begin(true); board_p4_display_init(); board_p4_touch_init(); pinMode(BTN_ACTION, INPUT_PULLUP); analogReadResolution(12); pinMode(AMP_EN, OUTPUT); digitalWrite(AMP_EN, LOW);  // no speaker: the board's amplifier stays off
   motionBegin();
   bool card = sdBegin(); app = new App(router, tiles, meshc); app->ms = millis(); app->st.sdOk = card; app->st.roadsOk = card && router.open(cardFile(sdRead, "roads"), 1536, psram); app->st.mapOk = card && tiles.pm.s.open(cardFile(sdRead, "map"), 256, psram) && tiles.pm.header(); tiles.budget = 1; loadChoices(); lightScreen(); app->screen = App::HOME;
+  if (card) {
+    router.houses.open(cardFile(sdRead, "houses"), 64, psram);                           // not on cards from before 2027
+  }
   if (!app->st.roadsOk) app->toast(card ? "Card has no road file" : "Insert the NOMAD card"); app->onTurn = [](const char *) { wake(); }; app->onAtlasPair = [](bool) { pairAsk = 1; }; app->onAtlasForget = [] { pairAsk = 2; };
   { Compass::Cal c; if (prefs.getBytes("compass", &c, sizeof c) == sizeof c) app->compass.load(&c, sizeof c); app->useL5 = prefs.getBool("l5", true); app->onL5 = [](bool on) { prefs.putBool("l5", on); gpsSetup(); }; }
   meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN && !(m.to == BROADCAST && meshc.channelMuted[m.channel & 7])) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();

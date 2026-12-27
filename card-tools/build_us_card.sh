@@ -3,7 +3,8 @@
 #   card-tools/build_us_card.sh download [YYMMDD]     get the four road extracts and check them
 #   card-tools/build_us_card.sh roads                 compile them into one road network (needs about 9 GB of free memory)
 #   card-tools/build_us_card.sh map [YYYYMMDD]        cut the lower 48 out of Protomaps' world map (about 20 GB to download)
-#   card-tools/build_us_card.sh pack                  join both into dist/nomad-us-map.img and check every byte
+#   card-tools/build_us_card.sh houses [YYYY]         get the house numbers of the lower 48 (about 11 GB to download) and compile them
+#   card-tools/build_us_card.sh pack                  join all three into dist/nomad-us-map.img and check every byte
 #   card-tools/build_us_card.sh test                  the proofs on the finished image (about half an hour)
 #   card-tools/build_us_card.sh dist                  checksum, contents list and license, next to the image
 #   card-tools/build_us_card.sh all                   everything above, one after another
@@ -160,6 +161,100 @@ cut_map() {
   rm -rf "$MAP/parts"                   # only now: the finished map has been checked
 }
 
+# House numbers. The National Address Database (US Department of Transportation) has a point for each address, but not every county is in it.
+# The Census Bureau's address ranges say which numbers each block has, everywhere. Both are public domain.
+HOUSES="$US/houses"
+NAD_URL="https://data.transportation.gov/download/fc2s-wawr/application/x-zip-compressed"
+NOT_LOWER48="02|15|60|66|69|72|78"         # Alaska, Hawaii and the territories
+
+fetch_county() {
+  curl -fsS --retry 8 --retry-delay 5 --retry-all-errors -o "$2/$1.part" "$3/$1" && unzip -tqq "$2/$1.part" > /dev/null && mv "$2/$1.part" "$2/$1"
+}
+export -f fetch_county
+
+# There is no checksum to compare with. The size is checked here, and the zip's own checksum when it is unpacked.
+fetch_addresses() {
+  if [[ -f "$HOUSES/nad.zip" ]]; then
+    return 0
+  fi
+  curl -fsSL --retry 20 --retry-delay 10 --retry-all-errors -C - -o "$HOUSES/nad.part" "$NAD_URL" || true
+  unzip -Zt "$HOUSES/nad.part" > /dev/null 2>&1 || die "the address database is not complete"
+  mv "$HOUSES/nad.part" "$HOUSES/nad.zip"
+}
+
+fetch_houses() {
+  mkdir -p "$HOUSES/census"
+  if [[ -n "${1:-}" ]]; then
+    echo "$1" > "$HOUSES/year"
+  fi
+  if [[ ! -f "$HOUSES/year" ]]; then
+    date -u -d '3 months ago' +%Y > "$HOUSES/year"  # a new year's files come out in autumn
+  fi
+  local year url
+  year="$(cat "$HOUSES/year")"
+  [[ "$year" =~ ^20[0-9]{2}$ ]] || die "bad year: $year"
+  url="https://www2.census.gov/geo/tiger/TIGER$year/ADDRFEAT"
+  if [[ ! -f "$HOUSES/counties.$year" ]]; then
+    curl -fsS --retry 5 "$url/" | grep -oE "tl_${year}_[0-9]{5}_addrfeat\.zip" | sort -u | grep -vE "^tl_${year}_($NOT_LOWER48)" > "$HOUSES/counties.part" || die "no list of counties for $year"
+    (( $(wc -l < "$HOUSES/counties.part") > 3000 )) || die "the list of counties for $year is too short"
+    mv "$HOUSES/counties.part" "$HOUSES/counties.$year"
+  fi
+  # Two servers, so both at once. Four counties at a time, to be fair to a free server.
+  fetch_addresses & local addresses=$!
+  local failed=0
+  comm -23 "$HOUSES/counties.$year" <(cd "$HOUSES/census" && ls | sort) | xargs -r -P 4 -I{} bash -c 'fetch_county "$@"' _ {} "$HOUSES/census" "$url" || failed=1
+  wait $addresses || failed=1
+  [[ $failed == 0 ]] || die "a download failed. Run this again to continue it"
+  echo "$(wc -l < "$HOUSES/counties.$year") counties and the address database: downloaded"
+}
+
+houses() {
+  mkdir -p "$HOUSES/census"
+  if [[ -n "${1:-}" ]]; then
+    echo "$1" > "$HOUSES/year"
+  fi
+  if [[ ! -f "$HOUSES/year" ]]; then
+    date -u -d '3 months ago' +%Y > "$HOUSES/year"  # a new year's files come out in autumn
+  fi
+  local year url
+  year="$(cat "$HOUSES/year")"
+  [[ "$year" =~ ^20[0-9]{2}$ ]] || die "bad year: $year"
+  url="https://www2.census.gov/geo/tiger/TIGER$year/ADDRFEAT"
+  if [[ ! -f "$HOUSES/counties.$year" ]]; then
+    curl -fsS --retry 5 "$url/" | grep -oE "tl_${year}_[0-9]{5}_addrfeat\.zip" | sort -u | grep -vE "^tl_${year}_($NOT_LOWER48)" > "$HOUSES/counties.part" || die "no list of counties for $year"
+    (( $(wc -l < "$HOUSES/counties.part") > 3000 )) || die "the list of counties for $year is too short"
+    mv "$HOUSES/counties.part" "$HOUSES/counties.$year"
+  fi
+  # Four at a time, to be fair to a free server.
+  comm -23 "$HOUSES/counties.$year" <(cd "$HOUSES/census" && ls | sort) | xargs -r -P 4 -I{} bash -c 'fetch_county "$@"' _ {} "$HOUSES/census" "$url" || die "some counties did not download. Run this again to continue"
+  echo "$(wc -l < "$HOUSES/counties.$year") counties: downloaded and checked"
+  if [[ ! -f "$HOUSES/nad.zip" ]]; then
+    curl -fsSL --retry 20 --retry-delay 10 --retry-all-errors -C - -o "$HOUSES/nad.part" "$NAD_URL" || true
+    unzip -tqq "$HOUSES/nad.part" > /dev/null || die "the address database is not complete. Run this again to continue. If that does not help, delete work/us/houses/nad.part"
+    mv "$HOUSES/nad.part" "$HOUSES/nad.zip"
+  fi
+  echo "address database: downloaded and checked"
+}
+
+houses() {
+  fetch_houses "${1:-}"
+  local tool="$HERE/work/test/housec-us" year key release
+  year="$(cat "$HOUSES/year")"
+  mkdir -p "$HERE/work/test"
+  g++ -O2 -std=c++17 -o "$tool" "$HERE/card-tools/housec.cpp" -lz -pthread || die "housec does not compile"
+  release="$(unzip -Z1 "$HOUSES/nad.zip" | grep -oE 'NAD_r[0-9]+' | head -n 1)" || die "the address database has no text file in it"
+  key="$({ cat "$HERE"/card-tools/{housec.cpp,big.h} "$HERE"/firmware/core/{houses,place_query}.h "$HOUSES/counties.$year"; stat -c %s "$HOUSES/nad.zip"; } | sha256sum)"
+  if [[ -f "$US/houses.nmh" && "$(cat "$US/houses.key" 2>/dev/null)" == "$key" ]]; then
+    echo "houses.nmh: already made"
+    return 0
+  fi
+  # unzip also compares the checksum, and pipefail stops here when it is wrong.
+  unzip -p "$HOUSES/nad.zip" "TXT/$release.txt" | gently "$tool" "$US/houses.new" "$release, TIGER $year" - "$HOUSES"/census/tl_"$year"_*_addrfeat.zip 2>&1 | tee "$US/houses.log" \
+    || die "the house numbers were not finished. If it says that a zip is damaged, delete that one and run this again"
+  mv "$US/houses.new" "$US/houses.nmh"
+  echo "$key" > "$US/houses.key"
+}
+
 IMAGE="$HERE/dist/nomad-us-map.img"
 
 pack() {
@@ -167,12 +262,13 @@ pack() {
   [[ -f "$US/map.pmtiles" && -f "$US/map.date" ]] || die "run the map step first"
   mkdir -p "$HERE/dist"
   local key
-  key="$(cat "$US/roads.key" "$US/map.date" "$HERE/card-tools/nomad_card.py" | sha256sum)"
+  [[ -f "$US/houses.nmh" ]] || die "run the houses step first"
+  key="$(cat "$US/roads.key" "$US/map.date" "$US/houses.key" "$HERE/card-tools/nomad_card.py" | sha256sum)"
   if [[ -f "$IMAGE" && "$(cat "$US/image.key" 2>/dev/null)" == "$key" ]]; then
     echo "nomad-us-map.img: already made"
     return 0
   fi
-  gently python3 "$HERE/card-tools/nomad_card.py" --roads "$US/roads.nmr" --map "$US/map.pmtiles" --out "$IMAGE.part" || die "the image could not be made"
+  gently python3 "$HERE/card-tools/nomad_card.py" --roads "$US/roads.nmr" --map "$US/map.pmtiles" --houses "$US/houses.nmh" --out "$IMAGE.part" || die "the image could not be made"
   mv "$IMAGE.part" "$IMAGE"
   echo "$key" > "$US/image.key"
 }
@@ -200,13 +296,15 @@ prove() {
   proof long "$bin/test_card_us" long "$IMAGE"
   proof states "$bin/us_card_us" states "$IMAGE"
   proof map "$bin/us_card_us" map "$IMAGE" "$US/pictures"
+  proof search "$bin/us_card_us" search "$IMAGE"
+  proof addresses "$bin/us_card_us" addresses "$IMAGE" 200 "$OSM"/us-*-"$(cat "$OSM/date")".osm.pbf
   echo "Now 2,000 routes against an exact search of the whole country. Look at the pictures in work/us/pictures meanwhile"
   proof routes "$bin/test_card_us" routes "$IMAGE" 200 10 "${THREADS:-2}"
 }
 
 contents() {
   local name
-  for name in long states map routes; do
+  for name in long states map search addresses routes; do
     [[ -f "$US/proof-$name.key" ]] || die "run the test step first: $name has not passed"
   done
   cp "$HERE/card-tools/LICENSE_MAP_DATA.txt" "$HERE/dist/LICENSE_MAP_DATA.txt"
@@ -221,6 +319,8 @@ with open(image, 'rb') as f:
     files = [struct.unpack_from('<16sQQ', d, 16 + 32 * i) for i in range(struct.unpack_from('<I', d, 12)[0])]
     f.seek((1 << 20) + files[0][1])
     h = f.read(4096)
+    f.seek((1 << 20) + files[2][1])
+    houses = struct.unpack_from('<8x16x16x32s', f.read(4096))[0].split(b'\0')[0].decode()
 nodes, roads = struct.unpack_from('<II', h, 8)
 places = struct.unpack_from('<Q', h, 32 + 16 * 7 + 8)[0]
 day = lambda s: f'20{s[-6:-4]}-{s[-4:-2]}-{s[-2:]}'
@@ -242,12 +342,14 @@ Roads and search stop at the US border. The drawn map shows a strip of Canada an
 |---|---|---|---|
 | Roads and search | {files[0][2] / 1e9:.2f} GB | OpenStreetMap, from Geofabrik: US Northeast, Midwest, South, West | {day(roads_day)} |
 | Drawn map, world to zoom 6 and lower 48 to zoom 15 | {files[1][2] / 1e9:.2f} GB | Protomaps daily basemap, from OpenStreetMap | {day(map_day)} |
+| House numbers | {files[2][2] / 1e9:.2f} GB | National Address Database (US Department of Transportation), and TIGER/Line address ranges (US Census Bureau) | {houses} |
 
 ## Tested on a PC, through NOMAD's own card code
 
 {chr(10).join('- ' + l.strip() for l in last('routes'))}
 {chr(10).join('- ' + l[6:].strip() for l in open(f'{us}/proof-long.txt') if l.startswith('ok'))}
 - A city, the nearest Main Street and a route in each of the 48 states and D.C.
+{chr(10).join('- Addresses from OpenStreetMap: ' + l.strip() for l in open(f'{us}/proof-addresses.txt') if ' addresses: ' in l or 'of those with' in l)}
 - {open(f'{us}/proof-map.txt').read().split('      ')[-1].splitlines()[0]}; none missing
 
 `SHA256SUMS` has the checksum. `docs/MAP_CARD.md` says how to write the card.""")
@@ -259,9 +361,10 @@ case "${1:-}" in
   download) download "${2:-}" ;;
   roads) roads ;;
   map) cut_map "${2:-}" ;;
+  houses) houses "${2:-}" ;;
   pack) pack ;;
   test) prove ;;
   dist) contents ;;
-  all) download "${2:-}" && roads && (cut_map "${3:-}") && pack && prove && contents ;;
+  all) download "${2:-}" && roads && (cut_map "${3:-}") && houses && pack && prove && contents ;;
   *) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac; exit  # on the same line, so that changing this file during a long run does no harm

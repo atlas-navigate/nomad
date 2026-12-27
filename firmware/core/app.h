@@ -274,7 +274,7 @@ class App {
       row("Saved places", places.all.empty() ? "None yet" : "All of them, nearest first", count.c_str(), GOLD, [this] { open(PLACES); });
     }
     if (typedPoint(la, lo)) { Point p{int32_t(la * 1e6), int32_t(lo * 1e6)}; row(query.c_str(), "Coordinates", "", BLUE, [this, p] { show(p, query, "Coordinates"); }); }
-    for (int i = 0; i < nFound_; i++) { static const char *K[] = {"City or area", "Street", "Place", "Outdoors"}; auto &p = found_[i]; char d[20]; distText(p.km * 1000, d, 20); row(p.label, p.kind == P_STREET && foundNumber_ ? "Street. The card has no house numbers" : K[p.kind & 3], d, p.kind == P_CITY ? ORANGE : p.kind == P_NATURE ? GREEN : BLUE, [this, i] { Router::Place q = found_[i]; show(q.at, q.label, K[q.kind & 3], q.kind == P_CITY ? 12 : 15); }); }
+    for (int i = 0; i < nFound_; i++) { static const char *K[] = {"City or area", "Street", "Place", "Outdoors"}; auto &p = found_[i]; char d[20]; distText(p.km * 1000, d, 20); row(p.label, p.house ? "Address" : p.kind == P_STREET && foundNumber_ ? R.houses.ready() ? "Street. The number was not found" : "Street. The card has no house numbers" : K[p.kind & 3], d, p.kind == P_CITY ? ORANGE : p.kind == P_NATURE ? GREEN : BLUE, [this, i] { Router::Place q = found_[i]; show(q.at, q.label, q.house ? "Address" : K[q.kind & 3], q.kind == P_CITY ? 12 : 15); }); }
     if (query.empty()) for (auto &n : mesh.nodes) if (n.hasPos && n.num != mesh.me) { char d[20]; Point p{int32_t(n.lat * 1e6), int32_t(n.lon * 1e6)}; distText(distM(me, p), d, 20); std::string nm = mesh.nameOf(n.num); row(nm.c_str(), "Shared their position on the mesh", d, GREEN, [this, p, nm] { show(p, nm); }); } else; else if (y == 112 && !finding_ && query.size() > 2) g.textC(g.W / 2, 170, "Nothing on the card by that name", F16, DIM);
     if (query.empty()) {
       for (auto &t : tak.people) {
@@ -458,7 +458,7 @@ class App {
   bool viewKeys() const;
   void viewTick();
   bool finding_ = false, goFound_ = false;              // a search is running; "Go" was tapped before it ended
-  bool foundNumber_ = false;                            // a house number was typed, and searched without
+  bool foundNumber_ = false;                            // a house number was typed
   void findTick() {
     if (!finding_) {
       return;

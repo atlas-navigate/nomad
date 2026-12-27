@@ -49,9 +49,10 @@ You can type a place the way you would say it:
 | A town, street or place | `Seattle`, `Wisconsin Avenue`, `Starbucks` |
 | With its town, its state or both | `main st springfield il`, `Portland, Maine` |
 | Short forms | `sunset blvd los angeles`, `k st nw washington dc`, `mt vernon ny` |
+| An address | `1600 pennsylvania ave nw washington dc`, `31-10 thomson ave long island city` |
 | Coordinates | `38.8977, -77.0365` |
 
-**The card has no house numbers.** You can type one, but NOMAD takes you to the street, not to the door, and says so. On a long street that can be miles away: hold your finger on the map at the right block instead. The search does not correct spelling, and places that OpenStreetMap only has as a building or an area, such as some malls and hospitals, are not in it.
+**House numbers need a map card made with version 1.3.0 or later.** Where the National Address Database knows a house, NOMAD goes to its real place. Elsewhere the Census Bureau only says which numbers a block has, so NOMAD works out where on the block yours should be: usually the right part of the street, not always the right door. If the number is not on the card, NOMAD shows the street and says so. New housing developments are the most likely to be missing. The search does not correct spelling, and places that OpenStreetMap only has as a building or an area, such as some malls and hospitals, are not in it.
 
 #### Saved places
 
@@ -349,6 +350,7 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Routes against another router | 841 routes between cities all over the lower 48, against [Valhalla](https://github.com/valhalla/valhalla) with the same road data. Typical difference in length: 0.2% or less. [Every difference over 10% is explained](docs/ROUTE_CHECK.md) |
 | US card image | Every byte read back. A city, the nearest Main Street and a route in each of the 48 states and D.C. 50 places drawn at four zooms, no missing tiles |
 | Search, full US card | 98 cities typed with their state, and 35 lines such as `main st springfield il`, each checked by position. Typed letter by letter: 12 card reads per key on average and 92 at most. Version 1.1.1 needed 13 and 80 |
+| House numbers | Files made for the test, with corners, numbers that go down, flats and damaged data. The way from the source files to a typed address |
 | Saved places | Saving, renaming and deleting through the real screens, broken files, a full list |
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |

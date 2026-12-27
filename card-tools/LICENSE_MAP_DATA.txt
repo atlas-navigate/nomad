@@ -13,6 +13,9 @@ Drawn map:         Protomaps basemap (https://protomaps.com), made from OpenStre
                    (c) ESA WorldCover project / Contains modified Copernicus Sentinel
                    data (2020) processed by ESA WorldCover consortium. CC BY 4.0,
                    https://creativecommons.org/licenses/by/4.0/
+House numbers:     National Address Database (US Department of Transportation) and
+                   TIGER/Line address ranges (US Census Bureau). Public domain. They are
+                   a separate file on the card and hold nothing from OpenStreetMap.
 
 
 WHAT THIS MEANS, IN PLAIN WORDS

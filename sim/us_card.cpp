@@ -1,10 +1,13 @@
 // Proofs on the finished US card image, through NOMAD's own card code: every state, and the map itself.
 //   us_card states <card.img>                  a city, a street and a route in each of the 48 states and D.C.
 //   us_card search <card.img>                  what people type: towns with their state, streets with their town, house numbers, short forms
+//   us_card addresses <card.img> <n> <a.osm.pbf> ...   every n-th address of these extracts against the house numbers
 //   us_card map    <card.img> <folder>         50 places drawn at four zooms, no missing tiles. Look at the pictures.
 #include <zlib.h>
 #include <cstdio>
+#include <map>
 #include <set>
+#include "../card-tools/pbf.h"
 #include "../firmware/core/tilemap.h"
 #include "check.h"
 namespace nomad {
@@ -200,6 +203,7 @@ static const Typed TYPED[] = {
     {"space needle", 47.62, -122.35, 5000, "Space Needle"},
     {"k st nw washington", 38.902, -77.03, 10, "K Street Northwest"},
     {"e st nw washington dc", 38.896, -77.02, 10, "E Street Northwest"},
+    {"31-10 thomson ave long island city", 40.744, -73.935, 8, "Thomson Avenue"},
     {"peachtree st ne atlanta", 33.77, -84.385, 15, "Peachtree Street Northeast"},
 };
 static int typed(Router &r) {
@@ -230,8 +234,9 @@ static int typed(Router &r) {
   for (auto &t : TYPED) {
     const int n = type(t.text, out);
     const double km = n ? distM(out[0].at, pt(t.lat, t.lon)) / 1000 : 0;
-    const bool good = n && km <= t.km && !strncmp(out[0].label, t.label, strlen(t.label));
-    printf("%s  \"%s\": %s, %.0f km off%s\n", good ? "ok  " : "FAIL", t.text, n ? out[0].label : "nothing", km, r.houseNumber ? " (without the house number)" : "");
+    const char *name = n && out[0].house ? strchr(out[0].label, ' ') + 1 : out[0].label;          // "1600 Pennsylvania Avenue": the name comes after the number
+    const bool good = n && km <= (out[0].house ? 1 : t.km) && !strncmp(name, t.label, strlen(t.label));
+    printf("%s  \"%s\": %s, %.0f km off%s\n", good ? "ok  " : "FAIL", t.text, n ? out[0].label : "nothing", km, r.houseNumber && !out[0].house ? " (without the house number)" : "");
     bad += !good;
   }
   int wrong = 0;
@@ -248,6 +253,69 @@ static int typed(Router &r) {
   }
   ok(!wrong, "98 cities, each typed with its state");
   printf("      %d key presses: %.0f card reads each on average, %u at most; the list needs up to %u steps\n", keys, double(all) / keys, most, slices);
+  return bad != 0;
+}
+
+// ---------------------------------------------------------------- house numbers, against houses that OpenStreetMap knows
+// Types every n-th address of the extracts, with its town and state, and measures how far the first result is from the real house.
+static int addresses(Router &r, int argc, char **argv) {
+  const int every = atoi(argv[0]);
+  int all = 0, noStreet = 0, noNumber = 0, km1 = 0;
+  std::vector<double> off;
+  std::map<std::string, std::pair<int, std::vector<double>>> states;                     // how many, and how far off those with their number are
+  uint32_t reads = 0;
+  for (int i = 1; i < argc; i++) {
+    pbf::Handler h;
+    int seen = 0;
+    h.node = [&](int64_t, double la, double lo, const pbf::Tags &t) {
+      const std::string number(t["addr:housenumber"]), street(t["addr:street"]), city(t["addr:city"]), state(t["addr:state"]);
+      if (number.empty() || street.empty() || city.empty() || number.find_first_not_of("0123456789") != std::string::npos || seen++ % every) {
+        return;
+      }
+      const std::string text = number + " " + street + ", " + city + (state.empty() ? "" : ", " + state);
+      Router::Place out[7];
+      r.find(text.c_str(), pt(la + .3, lo));             // from 33 km away
+      while (r.findMore(8192, 7)) {
+      }
+      const uint32_t was = r.houses.store.reads;
+      const int n = r.found(out);
+      reads = std::max(reads, r.houses.store.reads - was);
+      all++;
+      const bool house = n && out[0].house;
+      states[state.size() == 2 ? state : "other"].first++;
+      if (house) {
+        states[state.size() == 2 ? state : "other"].second.push_back(distM(out[0].at, pt(la, lo)));
+      }
+      if (!n) {
+        noStreet++;
+      } else if (!out[0].house) {
+        noNumber++;
+      } else {
+        off.push_back(distM(out[0].at, pt(la, lo)));
+        km1 += off.back() > 1000;
+      }
+      if (getenv("SHOW") && (!n || !out[0].house || off.back() > 1000)) {
+        printf("      %s: %s%s, %.0f m off\n", text.c_str(), n ? out[0].label : "nothing", n && !out[0].house ? " (no number)" : "", n ? distM(out[0].at, pt(la, lo)) : 0);
+      }
+    };
+    pbf::read(argv[i], h);
+  }
+  std::sort(off.begin(), off.end());
+  for (auto &s : states) {
+    std::vector<double> &d = s.second.second;
+    std::sort(d.begin(), d.end());
+    if (s.second.first >= 50) {
+      printf("      %s: %d addresses, %.0f%% with their number, half within %.0f m\n", s.first.c_str(), s.second.first, 100. * d.size() / s.second.first, d.empty() ? 0 : d[d.size() / 2]);
+    }
+  }
+  if (off.empty()) {
+    puts("FAIL  no addresses");
+    return 1;
+  }
+  auto part = [&](double q) { return off[size_t((off.size() - 1) * q)]; };
+  printf("      %d addresses: %.1f%% found with their number, %.1f%% only the street, %.1f%% nothing\n", all, 100. * off.size() / all, 100. * noNumber / all, 100. * noStreet / all);
+  printf("      of those with a number: half within %.0f m, 90%% within %.0f m, 95%% within %.0f m; %.1f%% more than 1 km off. At most %u card reads for one list\n", part(.5), part(.9), part(.95), 100. * km1 / off.size(), reads);
+  ok(off.size() > all * .75 && part(.5) < 100, "most addresses are found, and half of them within 100 m");
   return bad != 0;
 }
 
@@ -326,7 +394,7 @@ static int drawAll(TileMap &m, const char *folder) {
 
 int main(int argc, char **argv) {
   if (argc < 3) {
-    puts("us_card states <card.img> | search <card.img> | map <card.img> <folder>");
+    puts("us_card states <card.img> | search <card.img> | addresses <card.img> <n> <a.osm.pbf> ... | map <card.img> <folder>");
     return 2;
   }
   FILE *f = fopen(argv[2], "rb");
@@ -341,6 +409,12 @@ int main(int argc, char **argv) {
     if (!roads || !r.open(roads, 1536, malloc)) {
       puts("The roads did not open");
       return 1;
+    }
+    if (!r.houses.open(cardFile(card, "houses"), 64)) {
+      puts("This card has no house numbers");
+    }
+    if (!strcmp(argv[1], "addresses")) {
+      return argc < 5 ? 2 : addresses(r, argc - 3, argv + 3);
     }
     return strcmp(argv[1], "states") ? typed(r) : states(r);
   }

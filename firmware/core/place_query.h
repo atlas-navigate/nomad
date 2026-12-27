@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -143,4 +144,26 @@ inline const StateBox *stateAtEnd(const Words &w, size_t &used) {
   return nullptr;
 }
 inline bool allDigits(const std::string &s) { return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos; }
+
+// The house number that the text starts with, taken off `w`. "31-10" as Queens writes it is 3110, and "12b" is 12. 0 when there is none.
+inline uint32_t takeHouseNumber(const char *text, Words &w) {
+  if (w.size() < 2 || !isdigit((unsigned char)w[0][0])) {
+    return 0;
+  }
+  std::string n = w[0];
+  size_t used = 1;
+  text += strspn(text, " ");
+  const size_t dash = strcspn(text, "-, ");
+  if (text[dash] == '-' && w.size() > 2 && w[1].size() == 2 && allDigits(w[1])) {
+    n += w[1];
+    used = 2;
+  } else if (n.size() > 1 && isalpha((unsigned char)n.back())) {
+    n.pop_back();
+  }
+  if (!allDigits(n) || n.size() > 9) {
+    return 0;
+  }
+  w.erase(w.begin(), w.begin() + used);
+  return strtoul(n.c_str(), nullptr, 10);
+}
 }  // namespace nomad
