@@ -102,7 +102,7 @@ This matters most. NOMAD's wire into the Heltec has no resistor, so it must be l
    | Below 0 V | **Stop.** Power and ground are swapped |
    | Anything else | Stop, and check the wire and the solder joint |
 
-2. Unplug USB. On the back of the GPS board, cut the two links marked **USB-TX** and **USB-RX**, and connect its antenna. Then connect the GPS at its row marked **External Serial**: 3V3 to pin 18, GND to pin 19, TX to pin 22 (GPIO30), RX to pin 20 (GPIO29). Don't use its 5V pin. Plug in USB.
+2. Unplug USB. On the back of the GPS board, cut the two links marked **USB-TX** and **USB-RX**, and connect its antenna: the thick one, through its lead and the adapter. Then connect the GPS at its row marked **External Serial**: 3V3 to pin 18, GND to pin 19, TX to pin 22 (GPIO30), RX to pin 20 (GPIO29). Don't use its 5V pin. Plug in USB.
 3. The status line changes from `gps: silent` to `gps: talking` within 10 seconds.
 4. Go outside, or to a window. Within a few minutes: `position ok`, and the clock on the home screen is right.
 5. GPS and compass shows the accuracy. Outside it should fall below 10 ft.

@@ -16,7 +16,7 @@ def wire(pts,c,dot=[]):
 def gnd(x,y): o.append(f'<path d="M{x},{y} v12 M{x-12},{y+12} h24 M{x-8},{y+17} h16 M{x-3},{y+22} h6" stroke="#22272E" stroke-width="2.4" fill="none"/>')
 def res(x,y,l,ref):  o.append(f'<rect x="{x}" y="{y-8}" width="{l}" height="16" fill="#fff" stroke="#22272E" stroke-width="2"/>'); T(x+l/2,y-14,ref,13,a='middle',w=600)
 def btn(x,y,ref,lab): o.append(f'<path d="M{x},{y} h16 M{x+44},{y} h16 M{x+14},{y-12} h32 M{x+30},{y-12} v-10" stroke="#22272E" stroke-width="2.4" fill="none"/><circle cx="{x+16}" cy="{y}" r="3.5"/><circle cx="{x+44}" cy="{y}" r="3.5"/>'); T(x+30,y+24,ref,14,a='middle',w=700); T(x+30,y+41,lab,13,'#5A6672','middle')
-T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision R. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
+T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision S. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
 # screen board
 X,Y=560,130; box(X,Y,460,780,'U1','Waveshare ESP32-P4-WIFI6','Touch-LCD-4.3: 4.3 in 480x800, ETA6098 charger')
 T(X+230,Y+90,'P1  40-pin header (socket removed, wires on its pads)',13,'#5A6672','middle',600)
@@ -32,7 +32,7 @@ gx,gy=1250,170; box(gx,gy,300,215,'U3','SparkFun NEO-F10N','')
 G={k:pin(gx,gy+80+i*35,'l','',k) for i,k in enumerate(['3V3','GND','TX','RX'])}
 gk=list(G.values()); wire([R['18'],gk[0]],'pwr'); wire([R['19'],gk[1]],'gnd'); wire([R['22'],gk[2]],'gps'); wire([R['20'],gk[3]],'gps')
 T(gx+14,gy+46,'GPS-24114, row marked External Serial',13,'#5A6672')
-for i,t_ in enumerate(['Cut the USB-TX and USB-RX links on its back first.','Use 3V3. Never put 3.3 V or battery on its 5V pin.','ANT2: Taoglas AGVLB.25A, through an SMA to U.FL adapter.']): T(gx,gy+236+i*18,t_,13,('#C8281E' if i<2 else '#5A6672'))
+for i,t_ in enumerate(['Cut the USB-TX and USB-RX links on its back first.','Use 3V3. Never put 3.3 V or battery on its 5V pin.','ANT2: Waveshare Q23, on a U.FL lead and an SMA adapter.']): T(gx,gy+236+i*18,t_,13,('#C8281E' if i<2 else '#5A6672'))
 o.append(f'<path d="M{gx+300},{gy+80} h40 v-60" stroke="{C["rf"]}" stroke-width="3" fill="none"/><path d="M{gx+340},{gy+22} v-34 M{gx+324},{gy-22} L{gx+340},{gy+4} L{gx+356},{gy-22}" stroke="{C["rf"]}" stroke-width="3" fill="none"/>'); T(gx+290,gy+85,'SMA',14,a='end'); T(gx+340,gy+104,'ANT2',14,a='middle',w=700); T(gx+340,gy+121,'L1/L5',12,'#5A6672','middle')
 mx,my=1250,475; box(mx,my,300,190,'U4','LSM303AGR','Accelerometer and compass, Adafruit 4413')
 Q=[pin(mx,my+65+i*35,'l','',k) for i,k in enumerate(['VIN','GND','SDA','SCL'])]
@@ -47,14 +47,14 @@ K['V+']=pin(rx+300,ry+230,'r','+','BAT +  (SH1.25)'); K['V-']=pin(rx+300,ry+265,
 wire([K['TX1'],L['31']],'mesh'); res(460,K['TX1'][1],50,'R1 4.7k'); wire([K['RX1'],L['16']],'mesh'); wire([K['GND'],L['13']],'gnd')
 o.append(f'<path d="M{rx},{ry+80} h-40 v-60" stroke="{C["rf"]}" stroke-width="3" fill="none"/><path d="M{rx-40},{ry+22} v-34 M{rx-56},{ry-22} L{rx-40},{ry+4} L{rx-24},{ry-22}" stroke="{C["rf"]}" stroke-width="3" fill="none"/>'); T(rx+10,ry+85,'LoRa IPEX',14); T(24,ry+110,'ANT1',14,w=700); T(24,ry+127,'915 MHz',12,'#5A6672'); T(24,ry+142,'via SMA',12,'#5A6672'); T(24,ry+157,'pigtail',12,'#5A6672')
 # battery
-bx,by=110,690; box(bx,by,300,150,'BT1','LiPo 1260110','3.7 V 10,000 mAh, built-in protection')
+bx,by=110,690; box(bx,by,300,150,'BT1','MakerFocus 10,000 mAh','3.7 V LiPo, built-in protection')
 Bp=pin(bx+300,by+80,'r','','+  red'); Bm=pin(bx+300,by+120,'r','','-  black')
 cp,cm=L['cn1'],L['cn2']; wire([Bp,(470,Bp[1]),(470,cp[1]),cp],'bat',[(470,cp[1])]); wire([Bm,(500,Bm[1]),(500,cm[1]),cm],'gnd',[(500,cm[1])])
 sy=560; wire([(470,cp[1]),(470,sy+14)],'bat'); o.append(f'<circle cx="470" cy="{sy+14}" r="4" fill="#fff" stroke="#22272E" stroke-width="2"/><circle cx="470" cy="{sy-30}" r="4" fill="#fff" stroke="#22272E" stroke-width="2"/><line x1="470" y1="{sy+10}" x2="452" y2="{sy-26}" stroke="#22272E" stroke-width="2.6"/>')
 T(300,sy-6,'S1  slide switch',14,w=700); T(300,sy+12,'mesh radio on / off',13,'#5A6672'); wire([(470,sy-34),(470,K['V+'][1]),K['V+']],'bat'); wire([(500,cm[1]),(500,K['V-'][1]),K['V-']],'gnd')
 # notes
 o.append(f'<rect x="40" y="940" width="{W-80}" height="160" rx="6" fill="#FFF7E8" stroke="#D9730D" stroke-width="1.5"/>'); T(60,968,'Before you connect the battery',17,w=700)
-N=['Check + and - at both BAT plugs with a meter. Plugs from different sellers are often wired in reverse, and a reversed cell can overheat.','Charge only through U1\'s USB-C. Never plug in the Heltec\'s own USB-C with the battery connected: that would put two chargers on one cell.',"U1's drawing sets charging to roughly 0.2 A, but one misprinted digit would make it 2 A. Use a cell rated for 2 A charging, and measure it. The charger can't sense cell temperature.",'S1 carries only the radio and is rated for 0.5 A. Keep the Heltec at 22 dBm (about 0.4 A), since full power can take 0.75 A. Screw ANT1 on before the radio is powered.','R1 keeps the radio from feeding the screen board while that is off. For the reverse, NOMAD\'s code lets go of GPIO28 while the radio is off. Use 24 AWG for battery, 28 AWG for signals.']
+N=['Check + and - at both BAT plugs with a meter. Plugs from different sellers are often wired in reverse, and a reversed cell can overheat.','Charge only through U1\'s USB-C. Never plug in the Heltec\'s own USB-C with the battery connected: that would put two chargers on one cell.',"U1's drawing sets charging to roughly 0.2 A, but one misprinted digit would make it 2 A. BT1 is listed for 2 A charging, but measure it. The charger can't sense cell temperature.",'S1 carries only the radio and is rated for 0.5 A. Keep the Heltec at 22 dBm (about 0.4 A), since full power can take 0.75 A. Screw ANT1 on before the radio is powered.','R1 keeps the radio from feeding the screen board while that is off. For the reverse, NOMAD\'s code lets go of GPIO28 while the radio is off. Use 24 AWG for battery, 28 AWG for signals.']
 for i,s in enumerate(N): T(60,994+i*21,f'{i+1}.  {s}',14)
 svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="Inter,Arial,sans-serif"><rect width="{W}" height="{H}" fill="#fff"/>{"".join(o)}</svg>'
 open(NAME+'.svg','w').write(svg); cairosvg.svg2pdf(url=NAME+'.svg',write_to=NAME+'.pdf'); cairosvg.svg2png(url=NAME+'.svg',write_to=NAME+'.png',output_width=1640)

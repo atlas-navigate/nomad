@@ -237,7 +237,8 @@ static void loadRadio() {
     }
   }
 }
-static void gpsSetup() { for (auto &f : {gpsUseL5(app->useL5), gpsMessages()}) GpsPort.write(f.data(), f.size()); }
+static GainSetup gpsGain; static uint32_t gpsRestartAt = 0;
+static void gpsSetup() { for (auto &f : {gpsUseL5(app->useL5), gpsMessages(), gpsReadGain()}) GpsPort.write(f.data(), f.size()); }
 static uint32_t gpsBauds[] = {38400, 115200, 9600}; static int gpsTry = 0; static uint32_t gpsSince = 0;
 
 // The mesh switch can cut the radio's power while NOMAD runs, and there is no resistor on the wire into the radio. RadioWire decides when that wire may be driven.
@@ -416,7 +417,8 @@ static void batteryEmpty() {
 
 void loop() {
   static uint32_t timeAt = 0, beat = 0, sync = 0, pos = 0, bat = 0; static int tx = 0, ty = 0, sx = 0, sy = 0; static bool down = false, moved = false, held = false; static uint32_t downAt = 0; uint32_t ms = millis(); uint8_t b[256]; int n; app->ms = ms;
-  while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) if (nmea.feed(b[i])) { if (nmea.fix.utc) wallClock.set(GPS_TIME, nmea.fix.utc, ms), timeAt = ms; app->onFix(nmea.fix); } }
+  while ((n = GpsPort.available()) > 0) { n = GpsPort.read(b, std::min(n, 256)); for (int i = 0; i < n; i++) { if (gpsGain.feed(b[i])) { for (auto &f : {gpsLowGain(), gpsRestart()}) GpsPort.write(f.data(), f.size()); gpsRestartAt = ms | 1; } if (nmea.feed(b[i])) { if (nmea.fix.utc) wallClock.set(GPS_TIME, nmea.fix.utc, ms), timeAt = ms; app->onFix(nmea.fix); } } }
+  if (gpsRestartAt && ms - gpsRestartAt > 2000) { gpsRestartAt = 0; gpsSetup(); }          // the restart cleared the other settings
   if (!nmea.sentences && ms - gpsSince > 2500) { gpsTry = (gpsTry + 1) % 3; GpsPort.updateBaudRate(gpsBauds[gpsTry]); gpsSince = ms; }          // find the module's speed
   { static uint32_t asked = 0; if (nmea.sentences && !nmea.gst && ms - asked > 3000) { asked = ms; gpsSetup(); } if (nmea.sentences && ms - timeAt > 5000 && timeAt) nmea.gst = 0, asked = asked ? asked : ms; }                    // repeat until the accuracy message shows the settings arrived
   { static uint32_t mot = 0; V3 a, m; if (motionOk && screenOn && ms - mot >= 50) { mot = ms; if (motionRead(a, m) && app->onMotion(a, m)) prefs.putBytes("compass", &app->compass.cal, sizeof app->compass.cal); } }

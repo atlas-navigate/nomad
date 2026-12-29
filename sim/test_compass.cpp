@@ -20,6 +20,14 @@ int main() {
   int bad = 0; auto check = [&](bool ok, const char *t) { printf("%s  %s\n", ok ? "ok  " : "FAIL", t); bad += !ok; };
   // u-blox's own published string for this setting
   const uint8_t want[] = {0xB5, 0x62, 0x06, 0x8A, 0x09, 0, 0, 1, 0, 0, 1, 0, 0x32, 0x10, 1, 0xDE, 0xED}, off[] = {0xB5, 0x62, 0x06, 0x8A, 0x09, 0, 0, 1, 0, 0, 1, 0, 0x32, 0x10, 0, 0xDD, 0xEC}; auto f = gpsUseL5(true), f0 = gpsUseL5(false); check(f.size() == 17 && !memcmp(f.data(), want, 17), "L5-on message equals u-blox's published bytes"); check(f0.size() == 17 && !memcmp(f0.data(), off, 17), "L5-off message equals u-blox's published bytes"); check(gpsMessages().size() == 8 + 4 + 8 * 5, "message list has the right length");
+  { // the GPS antenna's gain setting: written once when the receiver is at its factory setting, and never otherwise
+    const uint8_t low[] = {0xB5, 0x62, 0x06, 0x8A, 0x09, 0, 1, 4, 0, 0, 0x57, 0, 0xA3, 0x20, 1, 0xB9, 0x2F}; auto l = gpsLowGain(); check(l.size() == 17 && !memcmp(l.data(), low, 17), "low-gain message equals u-blox's published bytes");
+    check(gpsReadGain().size() == 16 && gpsRestart().size() == 12, "gain question and restart have the right length");
+    auto answer = [](uint8_t mode) { return ubxFrame(0x06, 0x8B, {1, 0, 0, 0, 0x57, 0x00, 0xA3, 0x20, mode}); };
+    auto feed = [](GainSetup &g, const std::vector<uint8_t> &v) { int k = 0; for (uint8_t b : v) k += g.feed(b); return k; };
+    std::vector<uint8_t> noise; for (char c : std::string("$GNRMC,1*00\r\n")) noise.push_back(c); noise.push_back(0xB5);
+    GainSetup g; feed(g, noise); check(feed(g, answer(0)) == 1 && g.mode == 0, "factory setting: change it"); check(feed(g, answer(0)) == 0, "still factory after that: do not reset again"); check(feed(g, answer(1)) == 0 && g.mode == 1, "low gain read back");
+    GainSetup h; check(feed(h, answer(1)) == 0 && feed(h, answer(2)) == 0 && h.mode == 2, "already changed: nothing is written"); GainSetup k; auto bad1 = answer(0); bad1[16] ^= 1; check(feed(k, bad1) == 0 && k.mode == -1, "damaged answer is ignored"); }
   { Nmea n; const char *s = "$GNGST,120000.00,20,,,,0.31,0.42,0.9*"; uint8_t x = 0; for (const char *p = s + 1; *p != '*'; p++) x ^= *p; char b[80]; snprintf(b, 80, "%s%02X\r\n", s, x); for (char *p = b; *p; p++) n.feed(*p); check(fabs(n.fix.accM - 2 * hypot(.31, .42)) < .001, "accuracy read from GST"); }
   int done = 0, runs = 0; double worst = 0, sum = 0, sq = 0; int k = 0, refused = 0; std::uniform_real_distribution<float> U(-1, 1);
   for (int t = 0; t < 200; t++) {

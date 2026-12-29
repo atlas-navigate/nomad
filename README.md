@@ -168,11 +168,11 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 ## The hardware
 
 <table><tr>
-<td align="center"><img src="renders/nomad_front.png" width="250" alt="The phone from the front, with a flat top and the mesh antenna"><br><sub>Front</sub></td>
+<td align="center"><img src="renders/nomad_front.png" width="250" alt="The phone from the front, with the mesh antenna and the thicker GPS antenna on top"><br><sub>Front</sub></td>
 <td align="center"><img src="renders/nomad_inside_labelled.png" width="380" alt="Inside the phone with the back, the battery and the board tray off, and every part named"><br><sub>Inside, from the back</sub></td>
 </tr></table>
 
-A printed case of 148.2 x 78 x 43.8 mm holds a 10,000 mAh battery, the screen board, a Heltec V4 mesh radio, a SparkFun NEO-F10N GPS board and an accelerometer and compass board. The GPS uses two bands, which helps between tall buildings. Its antenna is hidden under the top.
+A printed case of 140 x 78 x 41.3 mm holds a 10,000 mAh battery, the screen board, a Heltec V4 mesh radio, a SparkFun NEO-F10N GPS board and an accelerometer and compass board. The GPS uses two bands, which helps between tall buildings. Its antenna screws on top, beside the mesh antenna.
 
 **Nobody has built it yet.** What to buy, how to wire and print it, and what to check first: [docs/HARDWARE.md](docs/HARDWARE.md).
 

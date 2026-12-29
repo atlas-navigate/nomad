@@ -20,6 +20,7 @@ Nothing has run on real hardware yet, so expect some fixes. **Use USB power, wit
 - [x] Publish version 1.1.1, which warns when the battery voltage is too high. On GitHub since 26 December 2026.
 - [x] Publish version 1.2.0, with saved places and the better search. On GitHub since 26 December 2026.
 - [x] Publish version 1.3.0, with house numbers. On GitHub since 27 December 2026. The map card for it is not on GitHub.
+- [ ] Publish version 1.3.1, which sets the GPS board up for the Waveshare Q23 antenna. The ready-to-load files have it already. Wi-Fi updates need a release signed with the key.
 - [ ] Steps 14 and 15 of [BRINGUP.md](BRINGUP.md): a real ATAK phone, a real TAK Server, an update and the way back.
 - [x] Measure the time from touch to picture on ATLAS's screen again, on a quiet PC. Done for 1.2.0 on 26 December 2026: 115 to 168 ms in three runs, under the limit of 250 ms.
 - [ ] The next Atlas release brings the switch "Follow Atlas to new Wi-Fi networks" (it is in Atlas's `main`, but newer than 0.1.4). Until then, following is switched on with the call in [atlas/README.md](../atlas/README.md).
