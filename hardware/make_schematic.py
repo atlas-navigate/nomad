@@ -16,7 +16,7 @@ def wire(pts,c,dot=[]):
 def gnd(x,y): o.append(f'<path d="M{x},{y} v12 M{x-12},{y+12} h24 M{x-8},{y+17} h16 M{x-3},{y+22} h6" stroke="#22272E" stroke-width="2.4" fill="none"/>')
 def res(x,y,l,ref):  o.append(f'<rect x="{x}" y="{y-8}" width="{l}" height="16" fill="#fff" stroke="#22272E" stroke-width="2"/>'); T(x+l/2,y-14,ref,13,a='middle',w=600)
 def btn(x,y,ref,lab): o.append(f'<path d="M{x},{y} h16 M{x+44},{y} h16 M{x+14},{y-12} h32 M{x+30},{y-12} v-10" stroke="#22272E" stroke-width="2.4" fill="none"/><circle cx="{x+16}" cy="{y}" r="3.5"/><circle cx="{x+44}" cy="{y}" r="3.5"/>'); T(x+30,y+24,ref,14,a='middle',w=700); T(x+30,y+41,lab,13,'#5A6672','middle')
-T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision Q. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
+T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision R. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
 # screen board
 X,Y=560,130; box(X,Y,460,780,'U1','Waveshare ESP32-P4-WIFI6','Touch-LCD-4.3: 4.3 in 480x800, ETA6098 charger')
 T(X+230,Y+90,'P1  40-pin header (socket removed, wires on its pads)',13,'#5A6672','middle',600)
@@ -47,7 +47,7 @@ K['V+']=pin(rx+300,ry+230,'r','+','BAT +  (SH1.25)'); K['V-']=pin(rx+300,ry+265,
 wire([K['TX1'],L['31']],'mesh'); res(460,K['TX1'][1],50,'R1 4.7k'); wire([K['RX1'],L['16']],'mesh'); wire([K['GND'],L['13']],'gnd')
 o.append(f'<path d="M{rx},{ry+80} h-40 v-60" stroke="{C["rf"]}" stroke-width="3" fill="none"/><path d="M{rx-40},{ry+22} v-34 M{rx-56},{ry-22} L{rx-40},{ry+4} L{rx-24},{ry-22}" stroke="{C["rf"]}" stroke-width="3" fill="none"/>'); T(rx+10,ry+85,'LoRa IPEX',14); T(24,ry+110,'ANT1',14,w=700); T(24,ry+127,'915 MHz',12,'#5A6672'); T(24,ry+142,'via SMA',12,'#5A6672'); T(24,ry+157,'pigtail',12,'#5A6672')
 # battery
-bx,by=110,690; box(bx,by,300,150,'BT1','LiPo 955565 or 965866','3.7 V 5000 mAh, built-in protection')
+bx,by=110,690; box(bx,by,300,150,'BT1','LiPo 1260110','3.7 V 10,000 mAh, built-in protection')
 Bp=pin(bx+300,by+80,'r','','+  red'); Bm=pin(bx+300,by+120,'r','','-  black')
 cp,cm=L['cn1'],L['cn2']; wire([Bp,(470,Bp[1]),(470,cp[1]),cp],'bat',[(470,cp[1])]); wire([Bm,(500,Bm[1]),(500,cm[1]),cm],'gnd',[(500,cm[1])])
 sy=560; wire([(470,cp[1]),(470,sy+14)],'bat'); o.append(f'<circle cx="470" cy="{sy+14}" r="4" fill="#fff" stroke="#22272E" stroke-width="2"/><circle cx="470" cy="{sy-30}" r="4" fill="#fff" stroke="#22272E" stroke-width="2"/><line x1="470" y1="{sy+10}" x2="452" y2="{sy-26}" stroke="#22272E" stroke-width="2.6"/>')
