@@ -73,13 +73,15 @@ inline void App::drawMsgs(Gfx &g) {
   header(g, "Messages");
   int y = 98 - scroll_;
   g.setClip({0, 92, g.W, bar_ - 92});
-  for (auto &t : talks()) {
+  const std::vector<Talk> list = talks();
+  card(g, 12, y, g.W - 24, int(list.size()) * 82);
+  for (auto &t : list) {
     if (y > 92 - 82 && y < bar_) {
       const bool all = t.who == BROADCAST;
       MeshNode *node = all || t.tak ? nullptr : mesh.node(t.who);
       TakPerson *person = all || !t.tak ? nullptr : tak.person(t.who);
-      Color disc = all ? 0x5A3413 : person ? takColor(person->team) : 0x17405A;
-      Color ink = all ? 0xFFB27A : person ? readable(disc) : 0xBFE6FB;
+      Color disc = all ? LINE : person ? takColor(person->team) : SOFT;
+      Color ink = all ? TXT : person ? readable(disc) : SOFTTXT;
       std::string letters = all ? "#" : person ? person->name.substr(0, 2) : node && !node->shortName.empty() ? node->shortName : "?";
       g.circle(46, y + 40, 25, disc);
       g.textC(46, y + 30, letters.c_str(), F16, ink);
@@ -93,17 +95,19 @@ inline void App::drawMsgs(Gfx &g) {
         std::string text = (mine ? "You: " : all ? nameOf(t.tak, t.last->from) + ": " : "") + t.last->text;
         g.textFit(84, y + 46, g.W - 150, text.c_str(), F16, t.unread ? TXT : DIM);
         std::string when = ago(t.last->time);
-        g.text(g.W - 20 - Gfx::width(F13, when.c_str()), y + 20, when.c_str(), F13, DIM);
+        g.text(g.W - 28 - Gfx::width(F13, when.c_str()), y + 20, when.c_str(), F13, DIM);
       } else {
         g.text(84, y + 46, "No messages yet", F16, DIM);
       }
       if (t.unread) {
         char b[8];
         snprintf(b, 8, "%d", t.unread);
-        g.circle(g.W - 32, y + 56, 11, ORANGE);
-        g.textC(g.W - 32, y + 47, b, F13, BG);
+        g.circle(g.W - 40, y + 56, 11, ACCENT);
+        g.textC(g.W - 40, y + 47, b, F13, INK);
       }
-      g.rect(84, y + 81, g.W - 104, 1, LINE);
+      if (&t != &list.back()) {
+        g.rect(84, y + 81, g.W - 112, 1, 0xFFFFFF, 3);
+      }
     }
     if (y > 60 && y < bar_ - 30) {
       hit({0, y, g.W, 82}, [this, t] { openChat(t.tak, t.who, t.channel); });
@@ -112,7 +116,7 @@ inline void App::drawMsgs(Gfx &g) {
   }
   g.noClip();
   if (!st.radioOk) {
-    g.round(20, bar_ - 62, g.W - 40, 46, 14, 0x4A1C1E);
+    g.round(20, bar_ - 62, g.W - 40, 46, 23, 0x4A1C1E);
     g.textC(g.W / 2, bar_ - 50, "Mesh radio is off (side switch)", F16, 0xFFB3AE);
   }
 }
@@ -123,7 +127,7 @@ inline void App::drawChat(Gfx &g) {
   const uint32_t me = chatTak ? Tak::ME : mesh.me;
   std::deque<MeshMsg> &msgs = chatTak ? tak.msgs : mesh.msgs;
   const int kb = g.H - 240;
-  g.rect(0, 0, g.W, g.H, BG);
+  ground(g);
   int y = kb - 66 + scroll_;
   g.setClip({0, 96, g.W, kb - 66 - 96});
   for (auto m = msgs.rbegin(); m != msgs.rend() && y > 90; ++m) {
@@ -152,7 +156,7 @@ inline void App::drawChat(Gfx &g) {
     y -= 24;
     g.text(mine ? g.W - 20 - Gfx::width(F13, s) : 20, y, s, F13, m->state == MeshMsg::FAILED ? RED : DIM);
     y -= h + 3;
-    g.round(x, y, w + 28, h, 16, mine ? 0x0F5B86 : CARD);
+    g.round(x, y, w + 28, h, 16, mine ? MINE : CARD);
     for (size_t i = 0; i < lines.size(); i++) {
       g.text(x + 14, y + 10 + i * F16.line, lines[i].c_str(), F16, TXT);
     }
@@ -160,7 +164,6 @@ inline void App::drawChat(Gfx &g) {
   }
   g.noClip();
 
-  g.rect(0, 0, g.W, 96, BG);
   icon(g, 9, 28, 66, TXT);
   hit({0, 36, 64, 60}, [this] { back(); });
   std::string name = !all ? nameOf(chatTak, chatWith) : chatTak ? "Everyone on ATAK" : channelTitle(chatChannel), about;
@@ -185,20 +188,20 @@ inline void App::drawChat(Gfx &g) {
   g.textFit(56, 44, g.W - 170, name.c_str(), F20, TXT);
   g.textFit(56, 70, g.W - 180, about.c_str(), F13, person && !person->alarm.empty() ? RED : DIM);
   if (hasPos) {
-    g.round(g.W - 116, 46, 100, 40, 20, BLUE);
-    g.textC(g.W - 66, 55, "Go to", F16, BG);
+    g.round(g.W - 116, 46, 100, 40, 20, ACCENT);
+    g.textC(g.W - 66, 55, "Go to", F16, INK);
     hit({g.W - 120, 40, 120, 54}, [this, at, name] { go(at, name.c_str()); });
   }
   g.rect(0, 95, g.W, 1, LINE);
 
-  g.round(12, kb - 56, g.W - 24, 48, 24, CARD);
+  card(g, 12, kb - 56, g.W - 24, 48, 24);
   std::string t = draft;
   while (Gfx::width(F16, t.c_str()) > g.W - 80) {
     t.erase(0, 1);
   }
   int end = g.text(32, kb - 44, t.empty() ? "Message" : t.c_str(), F16, t.empty() ? DIM : TXT);
   if (!t.empty()) {
-    g.rect(end + 2, kb - 44, 2, 22, ORANGE);
+    g.rect(end + 2, kb - 44, 2, 22, ACCENT);
   }
   keyboard(g, kb, draft, "Send", [this] { sendDraft(); });
 }
@@ -222,6 +225,7 @@ inline void App::drawPeople(Gfx &g) {
   if (lines.empty()) {
     g.textC(g.W / 2, 300, "Nobody heard yet", F16, DIM);
   }
+  card(g, 12, y, g.W - 24, int(lines.size()) * 78);
   for (auto &l : lines) {
     if (y <= 92 - 78 || y >= bar_) {
       y += 78;
@@ -229,13 +233,13 @@ inline void App::drawPeople(Gfx &g) {
     }
     MeshNode *n = l.node;
     TakPerson *p = l.person;
-    Color disc = p ? takColor(p->team) : 0x17405A;
+    Color disc = p ? takColor(p->team) : SOFT;
     bool on = p ? tak.fresh(*p, now) : now < n->heard + 7200;
     std::string letters = p ? p->name.substr(0, 2) : n->shortName.empty() ? "?" : n->shortName, name = p ? p->name : mesh.nameOf(n->num), about = ago(l.heard);
     g.circle(46, y + 38, 25, disc);
-    g.textC(46, y + 28, letters.c_str(), F16, p ? readable(disc) : 0xBFE6FB);
+    g.textC(46, y + 28, letters.c_str(), F16, p ? readable(disc) : SOFTTXT);
     g.circle(65, y + 56, 7, BG);
-    g.circle(65, y + 56, 5, on ? GREEN : 0x5C6B7B);
+    g.circle(65, y + 56, 5, on ? GREEN : OFF);
     int end = g.textFit(84, y + 14, g.W - 200 - (p ? 40 : 0), name.c_str(), F20, TXT);
     if (p) {
       takTag(g, end + 10, y + 17);
@@ -255,9 +259,11 @@ inline void App::drawPeople(Gfx &g) {
       char d[20];
       Point at{int32_t((p ? p->lat : n->lat) * 1e6), int32_t((p ? p->lon : n->lon) * 1e6)};
       distText(distM(pt(fix), at), d, 20);
-      g.text(g.W - 20 - Gfx::width(F16, d), y + 26, d, F16, TXT);
+      g.text(g.W - 28 - Gfx::width(F16, d), y + 26, d, F16, TXT);
     }
-    g.rect(84, y + 77, g.W - 104, 1, LINE);
+    if (&l != &lines.back()) {
+      g.rect(84, y + 77, g.W - 112, 1, 0xFFFFFF, 3);
+    }
     if (y > 60 && y < bar_ - 30) {
       uint32_t who = p ? p->id : n->num;
       hit({0, y, g.W, 78}, [this, who, isTak = p != nullptr] { openChat(isTak, who); });
@@ -275,7 +281,7 @@ inline void App::drawTakOnMap(Gfx &g, const View &v) {
     if (p.x < -20 || p.y < 30 || p.x > g.W + 20 || p.y > bar_) {
       continue;
     }
-    Color c = !t.alarm.empty() ? RED : tak.fresh(t, now) ? takColor(t.team) : 0x5C6B7B;                  // grey: not heard for a while
+    Color c = !t.alarm.empty() ? RED : tak.fresh(t, now) ? takColor(t.team) : 0x7A8794;                  // grey: not heard for a while
     std::string s = t.name.size() > 12 ? t.name.substr(0, 11) + "." : t.name;
     int w = Gfx::width(F13, s.c_str()) + 18;
     g.circle(p.x, p.y, 8, BG);                          // a dark edge, because teams can be white or dark blue on any map

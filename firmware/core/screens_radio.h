@@ -65,15 +65,15 @@ inline void App::saveBar(Gfx &g) {                      // shown while something
   }
   int y = bar_ - 70;
   g.noClip();
-  g.rect(0, y, g.W, 70, 0x0B1016);
+  g.rect(0, y, g.W, 70, DEEP);
   g.round(12, y + 8, 150, 54, 27, LINE);
   g.textC(87, y + 23, "Cancel", F16, TXT);
   hit({0, y, 170, 70}, [this] {
     radio->cancel();
     toast("Nothing was changed");
   });
-  g.round(174, y + 8, g.W - 186, 54, 27, ORANGE);
-  g.textC(174 + (g.W - 186) / 2, y + 23, "Save to the radio", F16, 0x10171F);
+  g.round(174, y + 8, g.W - 186, 54, 27, ACCENT);
+  g.textC(174 + (g.W - 186) / 2, y + 23, "Save to the radio", F16, INK);
   hit({170, y, g.W - 170, 70}, [this] {
     if (radio->changesMesh()) {
       confirm({"Every radio must match", "Every radio on your mesh, including ATLAS's, needs the same region, modem preset, first channel name and channel keys. "
@@ -136,7 +136,7 @@ inline void App::drawSave(Gfx &g) {
       break;
     case RadioConfig::SAVED:
       note(g, "Saved. NOMAD read the settings back and they match.", GREEN);
-      bigButton(g, "Done", ORANGE, 0x10171F, done);
+      bigButton(g, "Done", ACCENT, INK, done);
       break;
     case RadioConfig::DIFFERENT:
       warning(g, radio->refused ? "The radio refused a part of this." : "The radio has something else than what was asked for.");
@@ -144,7 +144,7 @@ inline void App::drawSave(Gfx &g) {
         std::string where = d.slot == SLOT_OWNER ? "Names" : d.slot >= SLOT_CHANNEL ? "Channel " + std::to_string(d.slot - SLOT_CHANNEL + 1) : RADIO_SECTIONS[d.slot].label;
         row(g, where + ": " + d.f->label, "", nullptr, "Asked for: " + valueText(d.slot, *d.f, d.want) + "\nThe radio has: " + valueText(d.slot, *d.f, d.got));
       }
-      bigButton(g, "Go back to the old values", ORANGE, 0x10171F, [this] {
+      bigButton(g, "Go back to the old values", ACCENT, INK, [this] {
         radio->useOldValues();
         if (radio->changed()) {
           startSave();
@@ -157,7 +157,7 @@ inline void App::drawSave(Gfx &g) {
       break;
     case RadioConfig::FAILED:
       warning(g, radio->why);
-      bigButton(g, "OK", ORANGE, 0x10171F, [this] {     // the changes stay on the page, to correct or cancel them
+      bigButton(g, "OK", ACCENT, INK, [this] {     // the changes stay on the page, to correct or cancel them
         radio->step = RadioConfig::IDLE;
         back();
       });
@@ -196,7 +196,7 @@ inline void App::drawRadio(Gfx &g) {
   if (radio->powerBad() && !radio->changed(lora, field(lora, "tx_power"))) {
     warning(g, "Transmit power is set too high for NOMAD's switch, or to automatic. It must be 1 to 22.");
     if (!closed) {
-      bigButton(g, "Set to 22", ORANGE, 0x10171F, [this, lora] {
+      bigButton(g, "Set to 22", ACCENT, INK, [this, lora] {
         tell(radio->set(lora, *radioField(lora, "tx_power"), RadioValue::num(22)));
         startSave();
       });

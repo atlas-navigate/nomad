@@ -93,7 +93,7 @@ inline void App::drawTak(Gfx &g) {
     }
     note(g, groups, TXT, F20);
     note(g, "Your password has not been sent yet.");
-    bigButton(g, "It is the same", ORANGE, 0x10171F, [this] { onTakAnswer(true); });
+    bigButton(g, "It is the same", ACCENT, INK, [this] { onTakAnswer(true); });
     bigButton(g, "Cancel", LINE, TXT, [this] { onTakAnswer(false); });
   } else if (n.sign == TakNews::WORKING) {
     note(g, "Signing in to " + takHost_ + ". NOMAD makes a key of its own, which can take a minute.", TXT);

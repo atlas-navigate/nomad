@@ -174,6 +174,8 @@ static void loadChoices() {
   c.batteryMah = prefs.getUShort("mah", c.batteryMah);
   c.openAtlas = prefs.getBool("openatlas", c.openAtlas);
   c.atlasTold = prefs.getBool("atlastold", c.atlasTold);
+  c.look = prefs.getUChar("look", c.look);
+  c.accent = prefs.getUChar("accent", c.accent);
   c.zone = prefs.getUChar("zone", 0);
   app->night = prefs.getBool("night", true);
   app->st.hour24 = prefs.getBool("hour24", false);
@@ -186,6 +188,8 @@ static void saveChoices() {
   prefs.putUShort("mah", c.batteryMah);
   prefs.putBool("openatlas", c.openAtlas);
   prefs.putBool("atlastold", c.atlasTold);
+  prefs.putUChar("look", c.look);
+  prefs.putUChar("accent", c.accent);
   prefs.putUChar("zone", c.zone);
   prefs.putBool("night", app->night);
   prefs.putBool("hour24", app->st.hour24);

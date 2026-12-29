@@ -129,15 +129,15 @@ inline int App::calcLine(Gfx *g, int x, int y, const std::string &t, const Dec &
     }
     float r = f.size * .23f, w = std::max(2.f, f.size * .09f), cx = x + f.size * .5f, cy = y + f.ascent - f.size * .36f;
     if (g && k == '*') {
-      g->line({cx - r * .8f, cy - r * .8f}, {cx + r * .8f, cy + r * .8f}, w, ORANGE);
-      g->line({cx - r * .8f, cy + r * .8f}, {cx + r * .8f, cy - r * .8f}, w, ORANGE);
+      g->line({cx - r * .8f, cy - r * .8f}, {cx + r * .8f, cy + r * .8f}, w, ACCENT);
+      g->line({cx - r * .8f, cy + r * .8f}, {cx + r * .8f, cy - r * .8f}, w, ACCENT);
     } else if (g) {
-      g->line({cx - r, cy}, {cx + r, cy}, w, ORANGE);
+      g->line({cx - r, cy}, {cx + r, cy}, w, ACCENT);
       if (k == '+') {
-        g->line({cx, cy - r}, {cx, cy + r}, w, ORANGE);
+        g->line({cx, cy - r}, {cx, cy + r}, w, ACCENT);
       } else if (k == '/') {
-        g->circle(cx, cy - r * .9f, w * .75f, ORANGE);
-        g->circle(cx, cy + r * .9f, w * .75f, ORANGE);
+        g->circle(cx, cy - r * .9f, w * .75f, ACCENT);
+        g->circle(cx, cy + r * .9f, w * .75f, ACCENT);
       }
     }
     x += f.size;
@@ -172,7 +172,7 @@ inline void App::calcText(Gfx &g, int right, int y, int maxW, int lines, const s
 inline void App::drawCalc(Gfx &g) {
   header(g, "Calculator", true);
   if (!sums_.empty()) {
-    g.textC(g.W - 60, 58, "History", F16, BLUE);
+    g.textC(g.W - 60, 58, "History", F16, ACCENT);
     hit({g.W - 120, 40, 120, 56}, [this] { open(CALC_PAST); });
   }
   std::string big;
@@ -208,7 +208,14 @@ inline void App::drawCalc(Gfx &g) {
       }
       int x = c * 120, w = k == '=' ? 360 : 120, y = top + r * h;
       bool op = strchr("/*-+", k), number = isdigit((unsigned char)k) || k == '.';
-      g.round(x + 4, y + 3, w - 8, h - 6, 16, k == '=' ? ORANGE : number ? CARD : LINE);
+      if (k == '=') {
+        g.round(x + 4, y + 3, w - 8, h - 6, 20, ACCENT);
+      } else {
+        card(g, x + 4, y + 3, w - 8, h - 6, 20);
+        if (!number) {
+          g.round(x + 4, y + 3, w - 8, h - 6, 20, 0xFFFFFF, 2);
+        }
+      }
       float cx = x + w / 2, cy = y + h / 2;
       if (op) {
         std::string s = std::string("1") + k;           // after a number, so that minus is drawn long
@@ -224,7 +231,7 @@ inline void App::drawCalc(Gfx &g) {
         g.textC(cx, cy - F20.line / 2, "+ / -", F20, TXT);
       } else {
         char b[2] = {k, 0};
-        g.textC(cx, cy - F28.line / 2, b, F28, k == '=' ? 0x10171F : k == 'C' ? RED : TXT);
+        g.textC(cx, cy - F28.line / 2, b, F28, k == '=' ? INK : k == 'C' ? RED : TXT);
       }
       hit({x, y, w, h}, [this, k] { calcKey(k); });
     }
@@ -234,7 +241,7 @@ inline void App::drawCalcPast(Gfx &g) {
   page(g, "History");
   for (size_t i = 0; i < sums_.size(); i++) {
     const Sum &s = sums_[i];
-    g.round(12, y_, g.W - 24, 78, 16, CARD);
+    card(g, 12, y_, g.W - 24, 78);
     calcText(g, g.W - 30, y_ + 12, g.W - 60, 1, s.text, s.before, F16, DIM);
     std::string v = Calc::show(s.answer);
     g.text(g.W - 30 - Gfx::width(F20, v.c_str()), y_ + 40, v.c_str(), F20, TXT);

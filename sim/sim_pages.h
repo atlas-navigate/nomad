@@ -23,6 +23,50 @@ struct Pages {                                          // a friend of App, so i
     return "";
   }
 
+  // Every text color on everything it is drawn on, in the look that is on now.
+  std::vector<std::pair<std::string, float>> contrasts() {
+    auto light = [](Color c) {
+      auto one = [](float v) { return v <= .04045f ? v / 12.92f : powf((v + .055f) / 1.055f, 2.4f); };
+      return .2126f * one((c >> 16) / 255.f) + .7152f * one((c >> 8 & 255) / 255.f) + .0722f * one((c & 255) / 255.f);
+    };
+    auto brightest = [&](const std::vector<uint16_t> &v, int from, int to) {
+      Color most = 0;
+      float l = -1;
+      for (int i = from * 480; i < to * 480; i++) {
+        const Color c = Color((v[i] >> 11) * 255 / 31) << 16 | Color((v[i] >> 5 & 63) * 255 / 63) << 8 | Color((v[i] & 31) * 255 / 31);
+        if (light(c) > l) {
+          l = light(c);
+          most = c;
+        }
+      }
+      return most;
+    };
+    std::vector<std::pair<std::string, float>> out;
+    auto pair = [&](const char *what, Color text, Color on) {
+      const float x = light(text), y = light(on);
+      out.push_back({what, (std::max(x, y) + .05f) / (std::min(x, y) + .05f)});
+    };
+    const Color page = brightest(App::back_.calm, 0, 800), glass = brightest(App::back_.glass, 0, 800), sky = brightest(App::back_.wall, 0, 180), top = brightest(App::back_.wall, 0, 34);
+    const Color day = mix(0xFFFFFF, App::BG, 27 / 32.f), tab = mix(brightest(App::back_.glass, 726, 800), App::ACCENT, 5 / 32.f);
+    for (auto on : {std::make_pair("a page", page), std::make_pair("glass", glass), std::make_pair("glass over a white map", day), std::make_pair("the top of the home screen", top)}) {
+      for (auto t : {std::make_pair("text", App::TXT), std::make_pair("quiet text", App::DIM), std::make_pair("highlight", App::ACCENT), std::make_pair("green", App::GREEN), std::make_pair("red", App::RED), std::make_pair("orange", App::ORANGE)}) {
+        pair((std::string(t.first) + " on " + on.first).c_str(), t.second, on.second);
+      }
+    }
+    pair("the date on the sky", App::TXT, sky);
+    pair("the tab that is open", App::ACCENT, tab);
+    pair("text on the direction card", App::TXT, App::NAV);
+    pair("street on the direction card", App::SOFTTXT, App::NAV);
+    pair("my own message", App::TXT, App::MINE);
+    pair("letters of a person", App::SOFTTXT, App::SOFT);
+    pair("a channel mark", App::TXT, App::LINE);
+    pair("a key", App::TXT, App::CARD);
+    pair("the space key", App::DIM, App::CARD);
+    pair("a button", App::INK, App::ACCENT);
+    pair("a red button", App::INK, App::RED);
+    pair("a warning", App::WARMTXT, App::WARM);
+    return out;
+  }
   static std::string frame(int field, const std::string &d) {
     PbOut o;
     o.s(field, d);
@@ -545,6 +589,13 @@ struct Pages {                                          // a friend of App, so i
     shot("confirm");
     go(App::S_DISPLAY);
     shot("display");
+    a.open(App::S_LOOK);
+    for (int i = 0; i < LOOK_COUNT; i++) {
+      a.set.look = i;
+      a.set.accent = (i * 2 + i / 2) % ACCENT_COUNT;
+      shot(("colors_" + std::to_string(i + 1)).c_str());
+    }
+    a.set.look = a.set.accent = 0;
     go(App::S_TIME);
     shot("time");
     go(App::S_BATTERY);

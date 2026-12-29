@@ -35,7 +35,7 @@ inline void App::drawPin(Gfx &g, const View &v) {
 inline void App::drawPinCard(Gfx &g) {
   const int top = cardTop();
   const SavedPlace *saved = places.find(pin_.at);
-  g.round(12, top, g.W - 24, 152, 20, BG);
+  overMap(g, 12, top, g.W - 24, 152, 24);
   hit({12, top, g.W - 24, 152}, [] {});                 // a tap beside the buttons must not reach the map under the card
   int x = 30;
   if (saved) {
@@ -53,8 +53,8 @@ inline void App::drawPinCard(Gfx &g) {
   icon(g, 5, g.W - 42, top + 32, DIM);
   hit({g.W - 72, top, 60, 60}, [this] { pin_.on = false; });
   const int w = (g.W - 24 - 36) / 2, y = top + 86;
-  g.round(24, y, w, 52, 26, ORANGE);
-  g.textC(24 + w / 2, y + 14, "Directions", F20, 0x10171F);
+  g.round(24, y, w, 52, 26, ACCENT);
+  g.textC(24 + w / 2, y + 14, "Directions", F20, INK);
   hit({24, y, w, 52}, [this] {
     const Pin p = pin_;
     go(p.at, p.name.c_str());
@@ -186,7 +186,7 @@ inline void App::drawPlacesOnMap(Gfx &g, const View &v) {
 inline void App::drawPlaces(Gfx &g) {
   page(g, "Saved places");
   const Point me = fix.valid ? pt(fix) : Point{int32_t(view.lat * 1e6), int32_t(view.lon * 1e6)};
-  bigButton(g, "Save where I am now", ORANGE, 0x10171F, [this] {
+  bigButton(g, "Save where I am now", ACCENT, INK, [this] {
     if (fix.valid) {
       savePlace(pt(fix), spotName(pt(fix)));
     } else {

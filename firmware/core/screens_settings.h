@@ -3,18 +3,19 @@
 namespace nomad {
 inline void App::drawSettings(Gfx &g) {
   page(g, "Settings");
-  row(g, "Wi-Fi", st.wifiUp ? st.wifiName : "Not connected", [this] { openWifi(); });
-  row(g, "ATLAS", st.atlas == AtlasLink::ONLINE ? "Connected" : st.atlas == AtlasLink::UNPAIRED ? "Not paired" : "Looking", [this] { open(S_ATLAS); });
-  row(g, "Mesh radio", radio && radio->powerBad() ? "Power needs fixing" : st.radioOk ? "On" : "Off", [this] { open(S_RADIO); });
-  row(g, "ATAK", takState(), [this] { open(S_TAK); });
-  row(g, "GPS and compass", "", [this] { open(GPS); });
-  row(g, "Display", std::to_string(set.brightness) + "%", [this] { open(S_DISPLAY); });
-  row(g, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, [this] { open(S_TIME); });
-  row(g, "Battery", batteryText(), [this] { open(S_BATTERY); });
-  row(g, "Wi-Fi and Bluetooth chip", olderVersion(st.wifiChip, st.wifiChipNew) ? "Update" : "", [this] { open(S_CHIP); });
-  row(g, "Software update", up.running() ? "Updating" : up.version.empty() ? "" : "Version " + up.version, [this] { open(S_UPDATE); });
-  row(g, "About NOMAD", "Version " NOMAD_VERSION, [this] { open(S_ABOUT); });
-  row(g, "Reset", "", [this] { open(S_RESET); });
+  auto item = [&](int icon, const char *name, const std::string &value, Screen to) { row(g, name, value, [this, to] { to == S_WIFI ? openWifi() : open(to); }, {TXT, "", false, DIM, icon}); };
+  item(15, "Wi-Fi", st.wifiUp ? st.wifiName : "Not connected", S_WIFI);
+  item(3, "ATLAS", st.atlas == AtlasLink::ONLINE ? "Connected" : st.atlas == AtlasLink::UNPAIRED ? "Not paired" : "Looking", S_ATLAS);
+  item(1, "Mesh radio", radio && radio->powerBad() ? "Power needs fixing" : st.radioOk ? "On" : "Off", S_RADIO);
+  item(2, "ATAK", takState(), S_TAK);
+  item(28, "GPS and compass", "", GPS);
+  item(16, "Display", std::to_string(set.brightness) + "%", S_DISPLAY);
+  item(17, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, S_TIME);
+  item(18, "Battery", batteryText(), S_BATTERY);
+  item(19, "Wi-Fi and Bluetooth chip", olderVersion(st.wifiChip, st.wifiChipNew) ? "Update" : "", S_CHIP);
+  item(20, "Software update", up.running() ? "Updating" : up.version.empty() ? "" : "Version " + up.version, S_UPDATE);
+  item(21, "About NOMAD", "Version " NOMAD_VERSION, S_ABOUT);
+  item(22, "Reset", "", S_RESET);
   endPage(g);
 }
 
@@ -174,7 +175,7 @@ inline void App::drawNetwork(Gfx &g) {
   page(g, net_.c_str());
   note(g, st.wifiUp && st.wifiName == net_ ? "Connected." : "NOMAD has the password for this network.");
   if (!(st.wifiUp && st.wifiName == net_)) {
-    bigButton(g, "Join", ORANGE, 0x10171F, [this] { joinNet(wifi->savedNet(net_)); });
+    bigButton(g, "Join", ACCENT, INK, [this] { joinNet(wifi->savedNet(net_)); });
     bigButton(g, "Use another password", LINE, TXT, [this] { askPassword(net_); });
   }
   bigButton(g, "Forget this network", LINE, RED, [this] {
@@ -216,12 +217,27 @@ inline void App::drawAtlasSettings(Gfx &g) {
 // ---------------------------------------------------------------- display and time
 inline void App::drawDisplay(Gfx &g) {
   page(g, "Display");
-  row(g, "Brightness", std::to_string(set.brightness) + "%", [this] {
-    choose({"Brightness", "A bright screen uses the most battery.", {{"100%", 100}, {"80%", 80}, {"60%", 60}, {"40%", 40}, {"20%", 20}, {"8%", 8}}, set.brightness, [this](int v) {
-      set.brightness = v;
+  // Brightness: a bar of eight places to touch.
+  static const uint8_t STEPS[8] = {8, 20, 35, 50, 65, 80, 90, 100};
+  card(g, 12, y_, g.W - 24, 112);
+  g.text(30, y_ + 17, "Brightness", F16, TXT);
+  const std::string percent = std::to_string(set.brightness) + "%";
+  g.text(g.W - 30 - Gfx::width(F16, percent.c_str()), y_ + 17, percent.c_str(), F16, ACCENT);
+  int at = 0;
+  while (at < 7 && STEPS[at] < set.brightness) {
+    at++;
+  }
+  g.round(30, y_ + 66, g.W - 60, 16, 8, LINE);
+  g.round(30, y_ + 66, 52 * (at + 1), 16, 8, ACCENT);
+  g.circle(30 + 52 * (at + 1) - 14, y_ + 74, 14, TXT);
+  for (int i = 0; i < 8; i++) {
+    pageHit({30 + 52 * i + (i ? 2 : -8), y_ + 44, i ? 52 : 62, 62}, [this, i] {
+      set.brightness = STEPS[i];
       onSettings();
-    }});
-  });
+    });
+  }
+  y_ += 124;
+  row(g, "Colors", LOOKS[set.look < LOOK_COUNT ? set.look : 0].name + std::string(", ") + ACCENTS[set.accent < ACCENT_COUNT ? set.accent : 0].name, [this] { open(S_LOOK); });
   auto secs = [](int s) { return s == 0 ? std::string("Never") : s < 60 ? std::to_string(s) + " seconds" : std::to_string(s / 60) + (s == 60 ? " minute" : " minutes"); };
   row(g, "Screen turns off after", secs(set.screenSecs), [this, secs] {
     Pick p{"Screen turns off after", "It stays on while you navigate.", {}, set.screenSecs, [this](int v) {
@@ -233,10 +249,55 @@ inline void App::drawDisplay(Gfx &g) {
     }
     choose(p);
   });
-  row(g, "Map colors", night ? "Night" : "Day", [this] {
+  row(g, "Map", night ? "Night" : "Day", [this] {
     night = !night;
     onSettings();
   });
+  endPage(g);
+}
+inline void App::drawLook(Gfx &g) {
+  page(g, "Colors");
+  heading(g, "Background");
+  for (int i = 0; i < LOOK_COUNT; i++) {
+    const int x = 12 + i % 2 * 232, y = y_ + i / 2 * 158;
+    const Look &l = LOOKS[i];
+    g.round(x, y, 224, 150, 22, i == set.look ? ACCENT : LINE);
+    static const int AT[5] = {0, 34, 62, 84, 100};      // a small picture of it: the sky, two hills, and a card
+    for (int k = 0; k < 4; k++) {
+      for (int j = AT[k]; j < AT[k + 1]; j++) {
+        const float t = float(j - AT[k]) / (AT[k + 1] - AT[k]);
+        const int in = j < 18 ? 18 - int(sqrtf(18 * 18 - (18 - j) * (18 - j))) : 0;
+        g.rect(x + 4 + in, y + 4 + j, 216 - 2 * in, 1, mix(l.sky[k], l.sky[std::min(3, k + 1)], t));
+      }
+    }
+    g.round(x + 4, y + 82, 216, 64, 18, l.hills[1]);
+    g.rect(x + 4, y + 82, 216, 26, l.hills[1]);
+    g.round(x + 4, y + 104, 216, 42, 18, l.hills[3]);
+    g.round(x + 20, y + 28, 100, 44, 12, l.card, 26);
+    g.round(x + 30, y + 40, 60, 6, 3, l.txt);
+    g.round(x + 30, y + 54, 40, 6, 3, ACCENT);
+    g.textC(x + 112, y + 114, l.name, F16, l.txt);
+    pageHit({x, y, 224, 150}, [this, i] {
+      set.look = i;
+      onSettings();
+    });
+  }
+  y_ += (LOOK_COUNT + 1) / 2 * 158;
+  heading(g, "Highlight");
+  card(g, 12, y_, g.W - 24, 104);
+  for (int i = 0; i < ACCENT_COUNT; i++) {
+    const int x = 12 + 76 * i;
+    if (i == set.accent) {
+      g.ring(x + 38, y_ + 40, 25, 3, TXT);
+    }
+    g.circle(x + 38, y_ + 40, 19, ACCENTS[i].c);
+    g.textC(x + 38, y_ + 72, ACCENTS[i].name, F13, TXT);
+    pageHit({x, y_, 76, 104}, [this, i] {
+      set.accent = i;
+      onSettings();
+    });
+  }
+  y_ += 116;
   endPage(g);
 }
 inline void App::drawTime(Gfx &g) {
@@ -401,7 +462,7 @@ inline void App::drawUpdate(Gfx &g) {
       if (!no.empty()) {
         note(g, no, ORANGE);
       } else {
-        bigButton(g, "Install", ORANGE, 0x10171F, [this] {
+        bigButton(g, "Install", ACCENT, INK, [this] {
           confirm({"Install version " + up.version + "?", "NOMAD downloads it, then restarts. Your settings, messages, saved places and map stay. If the new version does not start properly, NOMAD goes back to this one by itself.", "Install", false, [this] {
             if (updateBlocked().empty() && !up.running() && !up.version.empty()) {
               onUpdateInstall();
@@ -446,7 +507,7 @@ inline void App::drawLicenses(Gfx &g) {
   page(g, "Licenses");
   note(g, "Map data: (c) OpenStreetMap contributors, Open Database License (ODbL). openstreetmap.org/copyright", TXT);
   note(g, "Map drawing data: Protomaps, made from OpenStreetMap.");
-  note(g, "Letters: Inter, SIL Open Font License.");
+  note(g, "Letters: Inter. The clock: Adwaita Sans. Chess pieces: Noto Sans Symbols 2. All three under the SIL Open Font License.");
   note(g, "Screen start-up code: MIT (ultramcu) and Apache 2.0 (Waveshare). Touch driver: Apache 2.0.");
   note(g, "QR codes: Project Nayuki, MIT License.");
   note(g, "Drone Remote ID: Open Drone ID, Apache License 2.0.");

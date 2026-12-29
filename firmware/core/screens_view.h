@@ -120,7 +120,7 @@ inline void App::viewCard(Gfx &g, const std::string &text, const char *yes, cons
   auto lines = wrap(text, F16, g.W - 88);
   const int h = int(lines.size()) * F16.line + 104;
   const int top = std::max(VIEW_TOP + 8, (g.H - h) / 2);
-  g.round(12, top - 4, g.W - 24, h + 8, 24, ORANGE);
+  g.round(12, top - 4, g.W - 24, h + 8, 24, ACCENT);
   g.round(16, top, g.W - 32, h, 20, BG);
   int y = top + 20;
   for (auto &l : lines) {
@@ -129,8 +129,8 @@ inline void App::viewCard(Gfx &g, const std::string &text, const char *yes, cons
   }
   y += 12;
   const int w = no ? (g.W - 100) / 2 : g.W - 88;
-  g.round(44, y, w, 52, 26, ORANGE);
-  g.textC(44 + w / 2, y + 14, yes, F16, 0x10171F);
+  g.round(44, y, w, 52, 26, ACCENT);
+  g.textC(44 + w / 2, y + 14, yes, F16, INK);
   hit({44, y, w, 52}, [done] { done(true); });
   if (no) {
     g.round(g.W - 44 - w, y, w, 52, 26, LINE);

@@ -33,7 +33,7 @@ inline bool App::scanProblem(Gfx &g) {                  // Bluetooth is not ther
   }
   if (olderVersion(st.wifiChip, st.wifiChipNew)) {
     warning(g, "Bluetooth did not start. The Wi-Fi and Bluetooth chip has old software.");
-    bigButton(g, "See the update", ORANGE, 0x10171F, [this] { open(S_CHIP); });
+    bigButton(g, "See the update", ACCENT, INK, [this] { open(S_CHIP); });
   } else {
     warning(g, "Bluetooth did not start. Switch NOMAD off and on. Wi-Fi networks and mesh radios are still shown.");
   }
@@ -41,15 +41,19 @@ inline bool App::scanProblem(Gfx &g) {                  // Bluetooth is not ther
 }
 inline void App::drawScan(Gfx &g) {
   header(g, "Scanner", true);
-  g.round(g.W - 62, 46, 44, 44, 22, CARD);
-  g.textC(g.W - 40, 56, "?", F20, BLUE);
+  card(g, g.W - 62, 46, 44, 44, 22);
+  g.textC(g.W - 40, 56, "?", F20, ACCENT);
   hit({g.W - 80, 40, 80, 56}, [this] { open(SCAN_HELP); });
   static const char *NAMES[] = {"All", "Bluetooth", "Wi-Fi", "Mesh", "Drones"};
   static const int WIDE[] = {64, 124, 84, 84, 96};
   int x = 8;
   for (int i = 0; i < 5; i++) {
-    g.round(x + 2, 100, WIDE[i] - 4, 44, 22, i == filter_ ? ORANGE : CARD);
-    g.textC(x + WIDE[i] / 2, 111, NAMES[i], F16, i == filter_ ? 0x10171F : TXT);
+    if (i == filter_) {
+      g.round(x + 2, 100, WIDE[i] - 4, 44, 22, ACCENT);
+    } else {
+      card(g, x + 2, 100, WIDE[i] - 4, 44, 22);
+    }
+    g.textC(x + WIDE[i] / 2, 111, NAMES[i], F16, i == filter_ ? INK : TXT);
     hit({x, 96, WIDE[i], 52}, [this, i] {
       filter_ = i;
       scroll_ = 0;
@@ -70,7 +74,7 @@ inline void App::drawScan(Gfx &g) {
     }
     any = true;
     if (y_ + 72 > top && y_ < pageEnd_) {
-      g.round(12, y_, g.W - 24, 68, 16, CARD);
+      card(g, 12, y_, g.W - 24, 68);
       std::string name = !f.name.empty() ? f.name : !f.type.empty() ? f.type : "Unnamed device";
       std::string sub = !f.name.empty() && !f.type.empty() ? f.type : "";
       if (!f.maker.empty() && f.maker != name) {
@@ -123,7 +127,7 @@ inline void App::drawScanItem(Gfx &g) {
   std::string name = !f->name.empty() ? f->name : !f->type.empty() ? f->type : "Unnamed device";
   page(g, name.c_str());
   const int drawn = y_;
-  g.round(12, drawn, g.W - 24, 190, 16, CARD);
+  card(g, 12, drawn, g.W - 24, 190);
   char b[64];
   if (f->kind == F_NETDEVICE) {
     g.text(30, drawn + 14, "On this Wi-Fi network", F16, TXT);
@@ -152,9 +156,9 @@ inline void App::drawScanItem(Gfx &g) {
       }
       V2 p{x0 + w * (59 - i) / 59.f, y0 + h * std::clamp((high - f->past[i]) / (high - low), 0.f, 1.f)};
       if (have) {
-        g.line(last, p, 3, BLUE);
+        g.line(last, p, 3, ACCENT);
       } else {
-        g.circle(p.x, p.y, 2, BLUE);
+        g.circle(p.x, p.y, 2, ACCENT);
       }
       last = p;
       have = true;
@@ -265,7 +269,7 @@ inline void App::drawChip(Gfx &g) {
       note(g, "It needs an update. Wait until NOMAD's own update is done.", ORANGE);
     } else {
       note(g, "It needs an update. NOMAD downloads it from Espressif, the maker of the chip.");
-      bigButton(g, "Update", ORANGE, 0x10171F, [this] {
+      bigButton(g, "Update", ACCENT, INK, [this] {
         confirm({"Update the chip?", "Keep NOMAD plugged into USB power until it is done. Wi-Fi stops for a few minutes, and NOMAD restarts at the end.", "Update", false, [this] {
           if (onChipUpdate) {
             onChipUpdate();

@@ -27,6 +27,129 @@ class Gfx {
     for (int j = std::max(y, clip.y); j < std::min(y + h, clip.y + clip.h); j++) { float dy = std::max(std::max(y + r - (j + .5f), (j + .5f) - (y + h - r)), 0.f);
       for (int i = std::max(x, clip.x); i < std::min(x + w, clip.x + clip.w); i++) { if (dy > 0) { float dx = std::max(std::max(x + r - (i + .5f), (i + .5f) - (x + w - r)), 0.f); if (dx > 0) { float d = r - sqrtf(dx * dx + dy * dy) + .5f; if (d < 1) { blend(i, j, k, int(std::max(0.f, d) * a)); continue; } } } blend(i, j, k, a); } }
   }
+  // ---- glass. The pictures come from look.h; without them a card is one color.
+  const uint16_t *pane = nullptr;                                          // what shows through a card, as large as the screen
+  void picture(const uint16_t *p) { for (int j = clip.y; j < clip.y + clip.h; j++) memcpy(px + j * W + clip.x, p + j * W + clip.x, size_t(clip.w) * 2); }
+  // How far a pixel is inside a rounded box, in pixels. Below zero is outside.
+  static float inside(int i, int j, int x, int y, int w, int h, float r, int ends = 3) {
+    const float l = i + .5f - x, t = j + .5f - y, m = std::min(l, w - l), n = std::min(ends & 1 ? t : 1e6f, ends & 2 ? h - t : 1e6f);
+    return m < r && n < r ? r - sqrtf((r - m) * (r - m) + (r - n) * (r - n)) : std::min(m, n);
+  }
+  // Screens have 65,536 colors. This pattern hides the stripes that a soft change of color would show. 0 to 63.
+  static int bayer(int x, int y) {
+    static const uint8_t B[8][8] = {{0, 32, 8, 40, 2, 34, 10, 42}, {48, 16, 56, 24, 50, 18, 58, 26}, {12, 44, 4, 36, 14, 46, 6, 38}, {60, 28, 52, 20, 62, 30, 54, 22},
+                                    {3, 35, 11, 43, 1, 33, 9, 41}, {51, 19, 59, 27, 49, 17, 57, 25}, {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
+    return B[y & 7][x & 7];
+  }
+  // Draws row j of a rounded box with a thin light line just inside its edge. Only the ends of a row need the exact distance.
+  template <class From, class Middle> void paneRow(int j, int x, int y, int w, int h, float r, int ends, const From &from, const Middle &middle) {
+    const int x0 = std::max(x, clip.x), x1 = std::min(x + w, clip.x + clip.w);
+    const float dy = std::max(ends & 1 ? y + r - (j + .5f) : 0.f, ends & 2 ? (j + .5f) - (y + h - r) : 0.f);
+    int skip = 0, side = 2;                                               // where the round corner starts and ends on this row
+    if (dy > 0) {
+      auto reach = [&](float q) { return r - sqrtf(std::max(0.f, q * q - dy * dy)); };
+      skip = std::max(0, int(reach(r + .5f) - .5f));
+      side = std::max(2, int(reach(r - 1.5f)) + 1);
+    }
+    side = std::min(side, w / 2);
+    const int m0 = std::clamp(x + side, x0, x1), m1 = std::clamp(x + w - side, m0, x1);
+    auto edge = [&](int i) {
+      const float d = inside(i, j, x, y, w, h, r, ends);
+      if (d > -.5f) {
+        blend(i, j, from(i), d >= .5f ? 32 : int((d + .5f) * 32));
+        blend(i, j, 0xFFFF, int(std::max(0.f, 1 - fabsf(d - .5f)) * 5));
+      }
+    };
+    for (int i = std::max(x0, x + skip); i < m0; i++) {
+      edge(i);
+    }
+    middle(m0, m1);
+    for (int i = m1; i < std::min(x1, x + w - skip); i++) {
+      edge(i);
+    }
+    if ((ends & 1 && j == y) || (ends & 2 && j == y + h - 1)) {
+      for (int i = m0; i < m1; i++) {
+        blend(i, j, 0xFFFF, j == y ? 6 : 3);
+      }
+    }
+  }
+  // A card of glass. `ends`: 1 has a rounded top, 2 a rounded bottom, 3 both, so that rows can be joined into one card.
+  void glass(int x, int y, int w, int h, float r, Color plain, int ends = 3) {
+    r = std::min(r, std::min(w, h) / 2.f);
+    const uint16_t flat = c565(plain);
+    for (int j = std::max(y, clip.y); j < std::min(y + h, clip.y + clip.h); j++) {
+      const uint16_t *from = pane ? pane + j * W : nullptr;
+      paneRow(j, x, y, w, h, r, ends, [&](int i) { return from ? from[i] : flat; }, [&](int a, int b) {
+        if (from) {
+          memcpy(px + j * W + a, from + a, size_t(b - a) * 2);
+        } else {
+          std::fill(px + j * W + a, px + j * W + b, flat);
+        }
+      });
+    }
+  }
+  // The same over something that moves, such as the map: what is there already is blurred, then tinted. In whole numbers, because the board draws the map often.
+  void frost(int x, int y, int w, int h, float r, Color tint, int strength) {
+    constexpr int S = 4, R = 2;                                           // works on a picture a quarter of the size
+    const int X0 = std::max(x, 0), Y0 = std::max(y, 0), X1 = std::min(x + w, W), Y1 = std::min(y + h, H);
+    if (X1 - X0 < S || Y1 - Y0 < S) {
+      return;
+    }
+    const int sw = (X1 - X0 + S - 1) / S, sh = (Y1 - Y0 + S - 1) / S, n = sw * sh;
+    frost_.resize(size_t(n) * 6 + size_t(sw) * 3);
+    int *a = frost_.data(), *b = a + n * 3, *line = b + n * 3;
+    for (int j = 0; j < sh; j++) {
+      for (int i = 0; i < sw; i++) {                                      // red, green and blue from 0 to 63 * 256
+        const int p = X0 + i * S, q = Y0 + j * S, p2 = std::min(p + 2, X1 - 1), q2 = std::min(q + 2, Y1 - 1);
+        int *o = a + (j * sw + i) * 3;
+        o[0] = o[1] = o[2] = 0;
+        for (uint16_t c : {px[q * W + p], px[q * W + p2], px[q2 * W + p], px[q2 * W + p2]}) {
+          o[0] += (c >> 11) << 7;
+          o[1] += (c >> 5 & 63) << 6;
+          o[2] += (c & 31) << 7;
+        }
+      }
+    }
+    for (int pass = 0; pass < 4; pass++) {                                // along the rows, then down, twice. A running sum: the same work for any width
+      const bool tall = pass & 1;
+      const int lines = tall ? sw : sh, len = tall ? sh : sw, step = tall ? sw * 3 : 3, next = tall ? 3 : sw * 3;
+      for (int l = 0; l < lines; l++) {
+        for (int k = 0; k < 3; k++) {
+          const int *in = a + l * next + k;
+          int *out = b + l * next + k, sum = 0;
+          for (int d = -R; d <= R; d++) {
+            sum += in[std::clamp(d, 0, len - 1) * step];
+          }
+          for (int i = 0; i < len; i++) {
+            out[i * step] = sum * 205 >> 10;                              // divided by 5
+            sum += in[std::min(i + R + 1, len - 1) * step] - in[std::max(i - R, 0) * step];
+          }
+        }
+      }
+      std::swap(a, b);
+    }
+    const int T[3] = {int(tint >> 16 & 255) * 63 / 255 * 256, int(tint >> 8 & 255) * 63 / 255 * 256, int(tint & 255) * 63 / 255 * 256};
+    r = std::min(r, std::min(w, h) / 2.f);
+    for (int j = std::max(Y0, clip.y); j < std::min(Y1, clip.y + clip.h); j++) {
+      const int v = std::max(0, (j - Y0) * 2 - 3), v0 = std::min(v / 8, sh - 1), v1 = std::min(v0 + 1, sh - 1), f = v % 8;
+      const int *p = a + v0 * sw * 3, *q = a + v1 * sw * 3;
+      for (int i = 0; i < sw * 3; i++) {
+        const int c = (p[i] * (8 - f) + q[i] * f) >> 3;
+        line[i] = c + ((T[i % 3] - c) * strength >> 5);
+      }
+      auto at = [&](int i) {
+        const int u = std::max(0, (i - X0) * 2 - 3), u0 = std::min(u / 8, sw - 1), u1 = std::min(u0 + 1, sw - 1), f = u % 8, grain = bayer(i, j) * 4;
+        const int *p = line + u0 * 3, *q = line + u1 * 3;
+        const int red = (p[0] * (8 - f) + q[0] * f) >> 3, green = (p[1] * (8 - f) + q[1] * f) >> 3, blue = (p[2] * (8 - f) + q[2] * f) >> 3;
+        return uint16_t(std::min(31, (red + grain * 2) >> 9) << 11 | std::min(63, (green + grain) >> 8) << 5 | std::min(31, (blue + grain * 2) >> 9));
+      };
+      paneRow(j, x, y, w, h, r, 3, at, [&](int from, int to) {
+        for (int i = from; i < to; i++) {
+          px[j * W + i] = at(i);
+        }
+      });
+    }
+  }
   void circle(float cx, float cy, float r, Color c, int a = 32) { uint16_t k = c565(c); for (int j = std::max<int>(clip.y, cy - r - 1); j <= std::min<int>(clip.y + clip.h - 1, cy + r + 1); j++) for (int i = std::max<int>(clip.x, cx - r - 1); i <= std::min<int>(clip.x + clip.w - 1, cx + r + 1); i++) { float dx = i + .5f - cx, dy = j + .5f - cy, d = r - sqrtf(dx * dx + dy * dy) + .5f; if (d > 0) blend(i, j, k, int(std::min(1.f, d) * a)); } }
   void ring(float cx, float cy, float r, float w, Color c, int a = 32) { uint16_t k = c565(c); float o = r + w / 2; for (int j = std::max<int>(clip.y, cy - o - 1); j <= std::min<int>(clip.y + clip.h - 1, cy + o + 1); j++) for (int i = std::max<int>(clip.x, cx - o - 1); i <= std::min<int>(clip.x + clip.w - 1, cx + o + 1); i++) { float dx = i + .5f - cx, dy = j + .5f - cy, d = w / 2 - fabsf(sqrtf(dx * dx + dy * dy) - r) + .5f; if (d > 0) blend(i, j, k, int(std::min(1.f, d) * a)); } }
   void line(V2 a, V2 b, float w, Color c, int alpha = 32) {               // round caps
@@ -89,6 +212,6 @@ class Gfx {
  private:
   static void snprintf_(char *b, const char *s) { size_t n = strlen(s); if (n > 127) n = 127; memcpy(b, s, n); b[n] = 0; }
   static int px4(const Font &f, const Font::G &g, int i, int j) { uint32_t o = g.off + j * ((g.w + 1) / 2) + i / 2; return i & 1 ? f.bits[o] & 15 : f.bits[o] >> 4; }
-  std::vector<float> cov_; std::vector<uint8_t> mask_;
+  std::vector<float> cov_; std::vector<int> frost_; std::vector<uint8_t> mask_;
 };
 }  // namespace nomad

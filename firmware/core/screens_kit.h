@@ -2,6 +2,24 @@
 // Part of App (app.h).
 #pragma once
 namespace nomad {
+inline void App::wear(Gfx &g) {
+  const int n = set.look < LOOK_COUNT ? set.look : 0;
+  const Look &l = LOOKS[n];
+  BG = l.bg;
+  CARD = l.card;
+  LINE = l.line;
+  TXT = l.txt;
+  DIM = l.dim;
+  NAV = l.nav;
+  ACCENT = ACCENTS[set.accent < ACCENT_COUNT ? set.accent : 0].c;
+  SOFT = mix(ACCENT, CARD, .78f);                       // behind an icon
+  SOFTTXT = mix(ACCENT, 0xFFFFFF, .6f);
+  MINE = mix(ACCENT, BG, .68f);                         // what the person wrote
+  OFF = mix(DIM, BG, .35f);
+  DEEP = mix(BG, 0, .35f);
+  back_.make(n);
+  g.pane = back_.glass.data();
+}
 inline void App::back() {
   dirty = true;
   if (trail_.empty()) {
@@ -33,6 +51,7 @@ inline void App::page(Gfx &g, const char *title) {
   header(g, title, true);
   pageEnd_ = bar_;
   y_ = 100 - scroll_;
+  joined_ = -1;
   g.setClip({0, 96, g.W, pageEnd_ - 96});
 }
 inline void App::endPage(Gfx &g) {
@@ -53,9 +72,32 @@ inline void App::pageHit(Rect r, std::function<void()> f) {
     hit({r.x, top, r.w, end - top}, std::move(f));
   }
 }
+// The glass behind one row. Rows that follow each other directly become one card with thin lines in between.
+inline void App::joinCard(Gfx &g, int h) {
+  constexpr int R = 18;
+  const bool more = y_ == joined_;
+  if (more) {                                           // the row above is not the last one after all: its round corners go
+    const Rect was = g.clip;
+    for (Rect r : {Rect{12, y_ - R, 11, R}, Rect{g.W - 23, y_ - R, 11, R}, Rect{12, y_ - 2, g.W - 24, 2}}) {
+      const int top = std::max(r.y, was.y), end = std::min(r.y + r.h, was.y + was.h);
+      if (end > top) {
+        g.setClip({r.x, top, r.w, end - top});
+        g.glass(12, y_ - R, g.W - 24, R, 0, CARD, 0);
+      }
+    }
+    g.clip = was;
+  }
+  g.glass(12, y_, g.W - 24, h, R, CARD, more ? 2 : 3);
+  if (more) {
+    g.rect(30, y_, g.W - 60, 1, 0xFFFFFF, 3);
+  }
+  joined_ = y_ + h;
+}
 inline void App::row(Gfx &g, const std::string &label, const std::string &value, std::function<void()> f, RowStyle s) {
-  int inside = g.W - 24 - 36 - (f || s.locked ? 22 : 0);
-  bool two = !value.empty() && Gfx::width(F16, label.c_str()) + 18 + Gfx::width(F16, value.c_str()) > inside;   // the value goes under the label when they don't fit side by side
+  const int x = s.icon < 0 ? 30 : 76;
+  const bool flip = s.on >= 0 && !s.locked;
+  int inside = g.W - 42 - x + (f || s.locked ? -10 : 12) - (flip ? 44 : 0);
+  bool two = !flip && !value.empty() && Gfx::width(F16, label.c_str()) + 18 + Gfx::width(F16, value.c_str()) > inside;   // the value goes under the label when they don't fit side by side
   auto names = wrap(label, F16, inside);
   std::vector<std::string> subs;
   for (size_t at = 0; at < s.sub.size();) {
@@ -65,42 +107,53 @@ inline void App::row(Gfx &g, const std::string &label, const std::string &value,
     }
     at = end + 1;
   }
-  int h = 38 + int(names.size()) * F16.line + (two ? F16.line + 4 : 0) + int(subs.size()) * F13.line + (subs.empty() ? 0 : 4);
-  if (y_ + h > 90 && y_ < pageEnd_) {
-    g.round(12, y_, g.W - 24, h, 16, CARD);
-    int y = y_ + 19;
+  int h = 34 + int(names.size()) * F16.line + (two ? F16.line + 4 : 0) + int(subs.size()) * F13.line + (subs.empty() ? 0 : 4);
+  if (y_ + h > 60 && y_ < pageEnd_) {
+    joinCard(g, h);
+    int y = y_ + 17;
     int first = y;
+    if (s.icon >= 0) {
+      g.round(24, y_ + h / 2 - 20, 40, 40, 13, SOFT);
+      icon(g, s.icon, 44, y_ + h / 2, ACCENT);
+    }
     for (auto &n : names) {
-      g.text(30, y, n.c_str(), F16, s.locked ? DIM : TXT);
+      g.text(x, y, n.c_str(), F16, s.locked ? DIM : TXT);
       y += F16.line;
     }
-    if (two) {
-      g.textFit(30, y + 4, inside, value.c_str(), F16, s.color == TXT ? BLUE : s.color);
+    const Color c = s.locked ? DIM : s.color == TXT && f ? ACCENT : s.color;
+    if (flip) {
+      const int sx = g.W - 82, sy = y_ + h / 2 - 14;
+      g.round(sx, sy, 52, 28, 14, s.on ? ACCENT : LINE);
+      g.circle(s.on ? sx + 38 : sx + 14, sy + 14, 10.5f, s.on ? INK : TXT);
+    } else if (two) {
+      g.textFit(x, y + 4, inside, value.c_str(), F16, c);
       y += F16.line + 4;
     } else {
-      g.text(30 + inside - Gfx::width(F16, value.c_str()), first, value.c_str(), F16, s.locked ? DIM : s.color == TXT && f ? BLUE : s.color);
+      g.text(x + inside - Gfx::width(F16, value.c_str()), first, value.c_str(), F16, c);
     }
     y += subs.empty() ? 0 : 4;
     for (auto &t : subs) {
-      g.text(30, y, t.c_str(), F13, s.subColor);
+      g.text(x, y, t.c_str(), F13, s.subColor);
       y += F13.line;
     }
     float cx = g.W - 32, cy = first + 11;
     if (s.locked) {
       g.ring(cx, cy - 4, 4.5f, 2, DIM);
       g.round(cx - 7, cy - 2, 14, 11, 3, DIM);
-    } else if (f) {
+    } else if (f && !flip) {
       g.line({cx - 2, cy - 5}, {cx + 3, cy}, 2, DIM);
       g.line({cx + 3, cy}, {cx - 2, cy + 5}, 2, DIM);
     }
     pageHit({12, y_, g.W - 24, h}, std::move(f));
   }
-  y_ += h + 8;
+  y_ += h;
+  joined_ = y_;
 }
 inline void App::toggle(Gfx &g, const std::string &label, bool on, std::function<void()> f, const std::string &sub, bool locked) {
-  row(g, label, on ? "On" : "Off", std::move(f), {on ? GREEN : DIM, sub, locked, DIM});
+  row(g, label, on ? "On" : "Off", std::move(f), {on ? GREEN : DIM, sub, locked, DIM, -1, on});
 }
 inline void App::note(Gfx &g, const std::string &text, Color c, const Font &f) {
+  afterRows();
   y_ += 4;
   for (auto &l : wrap(text, f, g.W - 48)) {
     g.text(24, y_, l.c_str(), f, c);
@@ -109,26 +162,33 @@ inline void App::note(Gfx &g, const std::string &text, Color c, const Font &f) {
   y_ += 10;
 }
 inline void App::warning(Gfx &g, const std::string &text) {
+  afterRows();
   auto lines = wrap(text, F16, g.W - 60);
   int h = 28 + int(lines.size()) * F16.line;
-  g.round(12, y_, g.W - 24, h, 16, 0x4A2A10);
+  g.round(12, y_, g.W - 24, h, 18, WARM);
   int y = y_ + 14;
   for (auto &l : lines) {
-    g.text(30, y, l.c_str(), F16, 0xFFC08A);
+    g.text(30, y, l.c_str(), F16, WARMTXT);
     y += F16.line;
   }
-  y_ += h + 8;
+  y_ += h + 12;
 }
 inline void App::heading(Gfx &g, const char *text) {
-  y_ += 14;
-  g.text(24, y_, text, F16, DIM);
+  afterRows();
+  y_ += 8;
+  g.text(26, y_, text, F16, DIM);
   y_ += F16.line + 8;
 }
 inline void App::bigButton(Gfx &g, const char *text, Color bg, Color c, std::function<void()> f) {
-  g.round(12, y_, g.W - 24, 58, 29, bg);
+  afterRows();
+  if (bg == LINE) {                                     // the quiet kind
+    card(g, 12, y_, g.W - 24, 58, 29);
+  } else {
+    g.round(12, y_, g.W - 24, 58, 29, bg);
+  }
   g.textC(g.W / 2, y_ + 15, text, F20, c);
   pageHit({12, y_, g.W - 24, 58}, std::move(f));
-  y_ += 68;
+  y_ += 70;
 }
 
 // ---------------------------------------------------------------- typing
@@ -147,16 +207,16 @@ inline void App::drawEntry(Gfx &g) {
     lines.erase(lines.begin(), lines.end() - 5);        // what is being typed stays in view
   }
   int h = int(lines.size()) * F20.line + 28;
-  g.round(12, y, g.W - 24, h, 18, CARD);
+  card(g, 12, y, g.W - 24, h);
   int end = 32;
   for (size_t i = 0; i < lines.size(); i++) {
     end = g.text(32, y + 14 + int(i) * F20.line, lines[i].c_str(), F20, TXT);
   }
-  g.rect(end + 2, y + 14 + int(lines.size() - 1) * F20.line, 2, 26, ORANGE);
+  g.rect(end + 2, y + 14 + int(lines.size() - 1) * F20.line, 2, 26, ACCENT);
   y += h + 10;
   if (entry_.secret) {
-    g.round(12, y, 110, 48, 24, CARD);
-    g.textC(67, y + 12, entry_.shown ? "Hide" : "Show", F16, BLUE);
+    card(g, 12, y, 110, 48, 24);
+    g.textC(67, y + 12, entry_.shown ? "Hide" : "Show", F16, ACCENT);
     hit({12, y, 110, 48}, [this] { entry_.shown = !entry_.shown; });
     y += 58;
   }
@@ -192,20 +252,21 @@ inline void App::drawChoose(Gfx &g) {
   }
   for (auto &it : pick_.items) {
     int v = it.second;
-    if (y_ + 56 > 90 && y_ < pageEnd_) {
-      g.round(12, y_, g.W - 24, 52, 16, CARD);
-      g.ring(42, y_ + 26, 9, 2, v == pick_.now ? ORANGE : DIM);
+    if (y_ + 56 > 60 && y_ < pageEnd_) {
+      joinCard(g, 56);
+      g.ring(42, y_ + 28, 9, 2, v == pick_.now ? ACCENT : DIM);
       if (v == pick_.now) {
-        g.circle(42, y_ + 26, 5, ORANGE);
+        g.circle(42, y_ + 28, 5, ACCENT);
       }
-      g.textFit(66, y_ + 14, g.W - 100, it.first.c_str(), F16, TXT);
+      g.textFit(66, y_ + 16, g.W - 100, it.first.c_str(), F16, TXT);
       pageHit({12, y_, g.W - 24, 56}, [this, v] {
         auto f = pick_.done;
         back();
         f(v);
       });
     }
-    y_ += 58;
+    y_ += 56;
+    joined_ = y_;
   }
   endPage(g);
 }
@@ -213,7 +274,7 @@ inline void App::drawConfirm(Gfx &g) {
   page(g, sure_.title.c_str());
   note(g, sure_.text, TXT);
   y_ += 12;
-  bigButton(g, sure_.yes.c_str(), sure_.danger ? RED : ORANGE, 0x10171F, [this] {
+  bigButton(g, sure_.yes.c_str(), sure_.danger ? RED : ACCENT, INK, [this] {
     auto f = sure_.done;
     back();
     f();
@@ -248,6 +309,7 @@ inline void App::drawMore(Gfx &g) {
     case S_CHIP: drawChip(g); break;
     case S_UPDATE: drawUpdate(g); break;
     case S_TAK: drawTak(g); break;
+    case S_LOOK: drawLook(g); break;
     case PLACES: drawPlaces(g); break;
     case ENTRY: drawEntry(g); break;
     case CHOOSE: drawChoose(g); break;
