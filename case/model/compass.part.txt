@@ -1,0 +1,28 @@
+partdown 3
+part "Accelerometer and compass" {
+  use front = part("front_shell.part")
+  material "Electronics" (density: 0.0018 g/mm3)
+  color "#23272d"
+  bought
+  designation "Adafruit LSM303AGR accelerometer and magnetometer, product 4413"
+  mass 1.7 g
+  // Stands below the GPS board on the board tray's pegs, parts towards the screen.
+  let cx = front.motion_x
+  let cz = front.motion_z
+  let y1 = front.motion_back
+  // Its row of six pads is on the left, VIN at the top.
+  let pad_row = row(from: [cx - 6.35 mm, cz + 6.35 mm], to: [cx - 6.35 mm, cz - 6.35 mm], count: 6)
+  sketch plan on xz(-y1) { outline = rect(17.78 mm, 25.4 mm, center: [cx, cz], corner: 2.54 mm) - repeat(circle(d: 2.5 mm), at: grid(center: [cx, cz], count: [2, 2], step: [12.7 mm, 20.32 mm])) }
+  board = extrude(plan, 1.6 mm)
+  sketch chip_plan on board.front { chip = rect(2 mm, 2 mm, center: [cx, cz]) + rect(3 mm, 1.6 mm, center: [cx + 2 mm, cz + 5 mm]) + rect(3 mm, 1.6 mm, center: [cx + 2 mm, cz - 5 mm]) }
+  chip = extrude(chip_plan, 1 mm)
+  // rough: the two STEMMA QT sockets, one at each short end. They stay empty.
+  sketch qt_plan on board.front { sockets = rect(6 mm, 4.2 mm, center: [cx, cz + 10.4 mm]) + rect(6 mm, 4.2 mm, center: [cx, cz - 10.4 mm]) }
+  qt = extrude(qt_plan, 3 mm)
+  sketch pads_plan on board.front { pads = repeat(circle(d: 1.8 mm), at: pad_row) }
+  pads = extrude(pads_plan, 0.8 mm)
+  color chip "#5b6066"
+  color qt "#ece9df"
+  color pads "#d6b04a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

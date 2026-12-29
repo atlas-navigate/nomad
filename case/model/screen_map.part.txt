@@ -1,0 +1,13 @@
+partdown 3
+part "Screen: map" {
+  use board = part("screen_board.part")
+  material "Screen picture" (density: 0.001 g/mm3)
+  color "#1c2836"
+  bought
+  designation ""
+  mass 0.01 g
+  // Only a picture of what the lit screen shows. There is nothing to buy or make.
+  sketch view_plan on xz(board.sy) { outline = rect(board.view_w, board.view_h, center: [0, board.vz], corner: 0.6 mm) }
+  view = extrude(view_plan, 0.03 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

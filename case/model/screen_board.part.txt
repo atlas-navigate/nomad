@@ -1,0 +1,102 @@
+partdown 3
+part "Screen board" {
+  material "Electronics" (density: 0.0015 g/mm3)
+  color "#2b3037"
+  bought
+  designation "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3 (SKU 33874, without camera)"
+  mass 80 g
+
+  param board_w: length = 66.8 mm in 66..72 mm "Glass width (published)"
+  param board_h: length = 114.4 mm in 113..120 mm "Glass height (published)"
+  param view_w: length = 56.96 mm in 55..58 mm "Picture width (published)"
+  param view_h: length = 94.4 mm in 92..96 mm "Picture height (published)"
+  // rough: Waveshare publishes no thickness. These are guesses.
+  param front_t: length = 5 mm in 3.5..7 mm "MEASURE: glass, LCD and board together"
+  param parts_t: length = 4.9 mm in 3..7 mm "MEASURE: tallest part on the back, 40-pin socket off and plugs in"
+  param stand_t: length = 3 mm in 1..6 mm "MEASURE: height of the four metal standoffs"
+  // rough: read off Waveshare's drawing, not stated in it.
+  param pcb_low: length = 3.7 mm in 2.5..5 mm "MEASURE: bare glass below the circuit board, at the USB end"
+  param key_y: length = 1 mm in 0.6..2 mm "MEASURE: middle of the POWER and BOOT buttons above the board"
+  param key_x: length = 0.3 mm in -0.8..1.5 mm "MEASURE: button faces stick out past the board's edge"
+
+  let bottom = 10.9 mm
+  let mid_z = bottom + board_h / 2
+  let glass_y = 1.4 mm
+  let back_y = glass_y + front_t
+  let vz = mid_z
+  let sy = -glass_y
+  // The circuit board, 60 x 102.5 mm, with its USB end down. All heights below are from Waveshare's drawing.
+  let pcb_z0 = bottom + pcb_low
+  let pcb_top = pcb_z0 + 102.5 mm
+  let power_z = pcb_top - 23 mm
+  let boot_z = pcb_top - 31.35 mm
+  let reset_z = pcb_top - 39.7 mm
+  let sd_z = pcb_top - 52 mm
+  let usb_x = 8.6 mm
+  // Middle and open end of the USB-C sockets.
+  let usb_y = back_y + 1.6 mm
+  let usb_z = pcb_z0 - 1.9 mm
+  let pin1_z = pcb_top - 19.7 mm
+
+  sketch glass_plan on xz(-(glass_y + 1.2 mm)) { outline = rect(board_w, board_h, center: [0, mid_z], corner: 3 mm) }
+  glass = extrude(glass_plan, 1.2 mm)
+  sketch lcd_plan on xz(-(back_y - 1.4 mm)) { outline = rect(board_w - 4.8 mm, board_h - 5 mm, center: [0, mid_z], corner: 1 mm) }
+  lcd = extrude(lcd_plan, front_t - 2.4 mm)
+  sketch pcb_plan on xz(-back_y) { outline = rect(60 mm, 102.5 mm, center: [0, pcb_z0 + 51.25 mm], corner: 0.6 mm) }
+  pcb = extrude(pcb_plan, 1.6 mm)
+  sketch core_plan on xz(-back_y) { core = rect(17.8 mm, 22 mm, center: [0.1 mm, pcb_z0 + 60 mm]) }
+  core = extrude(core_plan, 2.4 mm, down: true)
+  sketch wifi_plan on xz(-back_y) { outline = rect(13.6 mm, 11.2 mm, center: [14.6 mm, pcb_top - 11.2 mm]) }
+  wifi = extrude(wifi_plan, 2.4 mm, down: true)
+  // Wi-Fi antenna end: keep metal off it.
+  sketch aerial_plan on xz(-back_y) { outline = rect(13.8 mm, 5.6 mm, center: [14.6 mm, pcb_top - 2.8 mm]) }
+  aerial = extrude(aerial_plan, 0.8 mm, down: true)
+  // Two USB-C sockets. The right one, on the buttons' side, is USB TO UART: it charges and loads code.
+  sketch usb_plan on xy(pcb_z0 - 1.9 mm) { outline = rect(9 mm, 3.2 mm, center: [usb_x, back_y + 1.6 mm], corner: 1.4 mm) - rect(8 mm, 2.2 mm, center: [usb_x, back_y + 1.6 mm], corner: 1 mm) + rect(6.6 mm, 0.7 mm, center: [usb_x, back_y + 1.6 mm]) }
+  usb = extrude(usb_plan, 7.4 mm)
+  sketch usb_floor_plan on xy(pcb_z0 + 3.6 mm) { outline = rect(8.6 mm, 2.8 mm, center: [usb_x, back_y + 1.6 mm]) }
+  usb_floor = extrude(usb_floor_plan, 1.6 mm)
+  sketch usb2_plan on xy(pcb_z0 - 1.9 mm) { outline = rect(9 mm, 3.2 mm, center: [-usb_x, back_y + 1.6 mm], corner: 1.4 mm) }
+  usb2 = extrude(usb2_plan, 7.4 mm)
+  sketch sd_plan on xz(-back_y) { outline = rect(14.6 mm, 15.5 mm, center: [22.7 mm, sd_z]) }
+  sd = extrude(sd_plan, 1.9 mm, down: true)
+  sketch keys_plan on xz(-back_y) { bodies = repeat(rect(3.8 mm, 5.2 mm), at: [[27.7 mm, power_z], [27.7 mm, boot_z], [27.7 mm, reset_z]]) }
+  keys = extrude(keys_plan, 2 * key_y, down: true)
+  sketch nubs_plan on xz(-(back_y + key_y - 0.5 mm)) { nubs = repeat(rect(1.4 mm + key_x, 2.4 mm), at: [[29.3 mm + key_x / 2, power_z], [29.3 mm + key_x / 2, boot_z], [29.3 mm + key_x / 2, reset_z]]) }
+  nubs = extrude(nubs_plan, 1 mm, down: true)
+  sketch stand_plan on xz(-back_y) { rings = repeat(circle(d: 5.6 mm), at: [[25 mm, pcb_z0 + 5.25 mm], [-25 mm, pcb_z0 + 5.25 mm], [25 mm, pcb_top - 5.25 mm], [-25 mm, pcb_top - 5.25 mm]]) - repeat(circle(d: 2.5 mm), at: [[25 mm, pcb_z0 + 5.25 mm], [-25 mm, pcb_z0 + 5.25 mm], [25 mm, pcb_top - 5.25 mm], [-25 mm, pcb_top - 5.25 mm]]) }
+  standoffs = extrude(stand_plan, stand_t, down: true)
+  // Bare pads of the 2 x 20 socket, which has to come off.
+  sketch pads_plan on xz(-back_y) { pads = repeat(rect(2 mm, 1 mm), at: grid(center: [-25.8 mm, pin1_z - 24.13 mm], count: [2, 20], step: [6.6 mm, 2.54 mm])) }
+  pads = extrude(pads_plan, 0.3 mm, down: true)
+  sketch chips_plan on xz(-back_y) {
+    display_plug = rect(19 mm, 5.6 mm, center: [0.2 mm, pcb_z0 + 43 mm])
+    camera_plug = rect(11.6 mm, 5.6 mm, center: [0, pcb_z0 + 77 mm])
+    charger = rect(4 mm, 4 mm, center: [-6 mm, pcb_z0 + 27 mm])
+    codec = rect(4.6 mm, 4.6 mm, center: [18 mm, pcb_z0 + 78.5 mm])
+  }
+  chips = extrude(chips_plan, 1.8 mm, down: true)
+  sketch coil_plan on xz(-back_y) { coil = rect(7 mm, 7 mm, center: [-19 mm, pcb_z0 + 15.4 mm], corner: 1 mm) }
+  coil = extrude(coil_plan, 3 mm, down: true)
+  sketch plugs_plan on xz(-back_y) {
+    bat = rect(5.2 mm, 7.8 mm, center: [-25.8 mm, pcb_z0 + 28.4 mm])
+    spk = rect(5 mm, 6.2 mm, center: [26.6 mm, pcb_z0 + 22.2 mm])
+    rtc = rect(5 mm, 4.6 mm, center: [-25.6 mm, pcb_z0 + 90.2 mm])
+  }
+  plugs = extrude(plugs_plan, min(3.4 mm, parts_t), down: true)
+
+  color glass "#22262b"
+  color pcb "#1f5fa0"
+  color core "#c9c5b4"
+  color wifi "#b9bdc0"
+  color aerial "#1d2126"
+  color usb "#b9bdc0"
+  color usb2 "#b9bdc0"
+  color sd "#b9bdc0"
+  color standoffs "#b9bdc0"
+  color plugs "#ece9df"
+  color pads "#d6b04a"
+  color chips "#3a3f45"
+  color coil "#8b8f94"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

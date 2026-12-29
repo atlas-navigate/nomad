@@ -1,0 +1,91 @@
+partdown 3
+part "Board tray" {
+  use front = part("front_shell.part")
+  use board = part("screen_board.part")
+  material "PETG"
+  color "#8f969e"
+  made by print(walls: 4, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+  let floor_y = front.seam_y
+  let in_x = front.in_x
+  let rx = front.radio_x
+  let rb = front.radio_low
+  let ry = front.radio_y + 0.2 mm
+  let lz = front.lever_z
+  let gx = front.gps_x
+  let gz = front.gps_low + 25.4 mm
+  // How far the tray's edge reaches under the front shell's rim. The two shells clamp it there.
+  let edge_x = front.width / 2 - 1.6 mm
+  let low_z = 1.6 mm
+  let high_z = 128 mm
+  // A flat tray that carries the boards and closes off the battery behind them. Its edge sits in a step in the back shell.
+  sketch plan on xz(-front.mid_back) {
+    all = rect(2 * edge_x, high_z - low_z, center: [0, (high_z + low_z) / 2], corner: 1 mm)
+    // Openings for the two lower screw posts and the mesh switch.
+    corners = repeat(rect(12 mm, 14 mm), at: mirrored([[36.4 mm, 4.6 mm]], across: y))
+    control = rect(4 mm, 12.8 mm, center: [-in_x - 1.8 mm, lz])
+    // The battery's lead comes forward here, and the heat cut-out lies on the cell through it.
+    lead = rect(16 mm, 40 mm, center: [-21 mm, 24.6 mm], corner: 3 mm)
+    // The plugs on the back of the Heltec reach into these. Cover them with tape on the battery's side.
+    plugs = rect(17.6 mm, 13 mm, center: [rx, rb + 0.5 mm], corner: 1 mm) + rect(16.6 mm, 6.4 mm, center: [rx, rb + 40.8 mm], corner: 1 mm)
+    // Ears behind the GPS board's two upper pegs.
+    ears = repeat(rect(5 mm, 6 mm), at: [[gx - 16.51 mm, 127.1 mm], [gx + 16.51 mm, 127.1 mm]])
+    outline = all + ears - corners - control - lead - plugs
+  }
+  plate = extrude(plan, front.mid_t)
+  // A lip that drops inside the front shell and lines the two up.
+  sketch lip_plan on plate.front {
+    left = rect(1.4 mm, 42 mm, center: [-in_x + 0.95 mm, 38 mm])
+    left_high = rect(1.4 mm, 20 mm, center: [-in_x + 0.95 mm, 92 mm])
+    right = rect(1.4 mm, 50 mm, center: [in_x - 0.95 mm, 42 mm])
+    bottom = rect(40 mm, 1.4 mm, center: [8 mm, front.side_wall + 0.95 mm])
+    outline = left + left_high + right + bottom
+  }
+  lip = extrude(lip_plan, 2 mm)
+  // Side rails hold the divider on the screen board. They stay off its two springy fingers.
+  sketch rail_plan on plate.front {
+    left = rect(2 mm, 24 mm, center: [-32.2 mm, 26 mm])
+    right = rect(2 mm, 32 mm, center: [32.2 mm, 28 mm])
+    high_left = rect(2.4 mm, 6 mm, center: [-34 mm, 119 mm])
+    outline = left + right + high_left
+  }
+  rails = extrude(rail_plan, floor_y - front.tray_back)
+  // Rails under the Heltec's long edges. The gaps leave room for the three soldered wires.
+  sketch cradle_plan on plate.front {
+    left = rect(2.4 mm, 42 mm, center: [rx - 11.5 mm, rb + 25.6 mm])
+    right = rect(2.4 mm, 6 mm, center: [rx + 11.5 mm, rb + 8.5 mm]) + rect(2.4 mm, 28 mm, center: [rx + 11.5 mm, rb + 32.6 mm])
+    outline = left + right
+  }
+  cradle = extrude(cradle_plan, floor_y - ry)
+  // Stops at its shoulders, its top edge and its sides keep it in place.
+  sketch keeper_plan on plate.front {
+    shoulders = rect(3.4 mm, 1.4 mm, center: [rx - 11.1 mm, rb + 48.9 mm], corner: 0.3 mm) + rect(3.4 mm, 1.4 mm, center: [rx + 11.1 mm, rb + 48.9 mm], corner: 0.3 mm)
+    outline = shoulders + rect(3 mm, 1.4 mm, center: [rx - 10.6 mm, rb - 0.9 mm]) + rect(3 mm, 1.4 mm, center: [rx + 10.6 mm, rb - 0.9 mm]) + rect(1 mm, 18 mm, center: [rx - 13.4 mm, rb + 18 mm]) + rect(1 mm, 20 mm, center: [rx + 13.4 mm, rb + 32 mm])
+  }
+  keepers = extrude(keeper_plan, floor_y - ry + 1.6 mm)
+  // Two short shelves near the top hold the divider down. The gap between them is for the mesh antenna's lead.
+  sketch shelf_plan on plate.front { outline = rect(6 mm, 1.6 mm, center: [13 mm, front.shelf_z]) + rect(4 mm, 1.6 mm, center: [33.4 mm, front.shelf_z]) }
+  shelf = extrude(shelf_plan, floor_y - front.tray_back)
+  shelf_lead = chamfer(edges(shelf.end, shelf.sides), 0.3 mm)
+  // Four posts with pegs carry the GPS board. The divider keeps it on the pegs.
+  let gps_holes = grid(center: [gx, gz], count: [2, 2], step: [33.02 mm, 45.72 mm])
+  sketch gps_post_plan on plate.front { outline = repeat(circle(d: 5 mm), at: gps_holes) & rect(80 mm, 130 mm, center: [0, 65 mm]) }
+  gps_posts = extrude(gps_post_plan, floor_y - front.gps_y)
+  sketch gps_peg_plan on plate.front { outline = repeat(circle(d: 2.9 mm), at: gps_holes) }
+  gps_pegs = extrude(gps_peg_plan, floor_y - front.gps_y + 3 mm)
+  // Block that carries the mesh switch, with a stop above it.
+  sketch switch_plan on plate.front { outline = rect(2.6 mm, 8 mm, center: [-in_x + 3 mm, lz]) }
+  switch_block = extrude(switch_plan, floor_y - front.lever_y - 1.95 mm)
+  sketch switch_stop_plan on plate.front { outline = rect(2.4 mm, 0.9 mm, center: [-in_x + 4.2 mm, lz + 4.9 mm]) }
+  switch_stop = extrude(switch_stop_plan, 5 mm)
+
+  // Four pads with pegs carry the accelerometer and compass board, below the GPS board and well away from the radio.
+  let motion_holes = grid(center: [front.motion_x, front.motion_z], count: [2, 2], step: [12.7 mm, 20.32 mm])
+  sketch motion_plan on plate.front { outline = repeat(circle(d: 4.4 mm), at: motion_holes) }
+  motion_pads = extrude(motion_plan, floor_y - front.motion_back)
+  sketch peg_plan on plate.front { outline = repeat(circle(d: 2.1 mm), at: motion_holes) }
+  motion_pegs = extrude(peg_plan, floor_y - front.motion_back + 2.8 mm)
+
+  frame print_bed = place(plate.back, at: [0, 60 mm])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

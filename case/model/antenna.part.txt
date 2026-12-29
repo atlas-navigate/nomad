@@ -1,0 +1,18 @@
+partdown 3
+part "915 MHz antenna" {
+  use front = part("front_shell.part")
+  material "TPU"
+  color "#4c5056"
+  bought
+  designation "915 MHz stub antenna, SMA male, about 50 mm"
+  mass 8 g
+  param length: length = 50 mm in 30..170 mm "Antenna length"
+  let z0 = front.height + 2.3 mm
+  let x0 = front.mesh_x
+  // Collar, a neck line, then the straight barrel.
+  sketch profile on xz(-front.mid_y) {
+    half = polygon([[x0 + 3.2 mm, z0], [x0 + 4.8 mm, z0], [x0 + 4.8 mm, z0 + 8 mm], [x0 + 4.2 mm, z0 + 8.8 mm], [x0 + 4.2 mm, z0 + 9.6 mm], [x0 + 4.6 mm, z0 + 10.2 mm], [x0 + 4.6 mm, z0 + length - 9 mm], [x0 + 4.3 mm, z0 + length - 8.7 mm], [x0 + 4.3 mm, z0 + length - 8.3 mm], [x0 + 4.6 mm, z0 + length - 8 mm], [x0 + 4.6 mm, z0 + length - 1.6 mm], [x0 + 3.2 mm, z0 + length], [x0, z0 + length], [x0, z0 + 9 mm], [x0 + 3.2 mm, z0 + 9 mm]])
+  }
+  whip = revolve(profile, axis: y, at: x0)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

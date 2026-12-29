@@ -1,0 +1,28 @@
+partdown 3
+part "Screen: words" {
+  use board = part("screen_board.part")
+  material "Screen picture" (density: 0.001 g/mm3)
+  color "#ffffff"
+  bought
+  designation ""
+  mass 0.01 g
+  // Only a picture of what the lit screen shows. There is nothing to buy or make.
+  sketch words_plan on xz(board.sy + 0.08 mm) {
+    dist = text("0.4 mi", height: 4.1 mm, font: bold, at: [-13.22 mm, board.vz + 34.63 mm], align: left)
+    street = text("East Baltimore Street", height: 1.9 mm, font: sans, at: [-13.22 mm, board.vz + 30.54 mm], align: left)
+    clock = text("2:10 PM", height: 2.9 mm, font: bold, at: [-25.74 mm, board.vz - 32.99 mm], align: left)
+    trip = text("3 min / 1.9 mi", height: 1.6 mm, font: sans, at: [-25.74 mm, board.vz - 36.27 mm], align: left)
+    stem = stroke([[-21.88 mm, board.vz + 31.12 mm], [-21.88 mm, board.vz + 36.27 mm], [-17.78 mm, board.vz + 36.27 mm]], width: 1.1 mm)
+    head = stroke([[-19.19 mm, board.vz + 38.38 mm], [-16.85 mm, board.vz + 36.27 mm], [-19.19 mm, board.vz + 34.16 mm]], width: 1.1 mm)
+    t2 = text("Messages", height: 1.3 mm, font: sans, at: [-7.02 mm, board.vz - 45.28 mm], align: center)
+    t3 = text("People", height: 1.3 mm, font: sans, at: [7.02 mm, board.vz - 45.28 mm], align: center)
+    t4 = text("Atlas", height: 1.3 mm, font: sans, at: [21.06 mm, board.vz - 45.28 mm], align: center)
+    chat = rect(2.8 mm, 2 mm, center: [-7.02 mm, board.vz - 41.18 mm], corner: 0.5 mm)
+    person = circle(d: 1.3 mm, center: [7.02 mm, board.vz - 40.37 mm]) + rect(2.6 mm, 1.2 mm, center: [7.02 mm, board.vz - 42.24 mm], corner: 0.5 mm)
+    atlas_mark = stroke([[19.89 mm, board.vz - 42.82 mm], [21.06 mm, board.vz - 39.9 mm], [22.23 mm, board.vz - 42.82 mm]], width: 0.4 mm)
+  }
+  words = extrude(words_plan, 0.05 mm)
+  sketch me_plan on xz(board.sy + 0.11 mm) { arrow = polygon([[0.0, board.vz - 7.25 mm], [1.29 mm, board.vz - 11.0 mm], [0.0, board.vz - 10.18 mm], [-1.29 mm, board.vz - 11.0 mm]]) }
+  me = extrude(me_plan, 0.03 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

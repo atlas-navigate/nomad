@@ -1,0 +1,25 @@
+partdown 3
+part "Battery" {
+  use front = part("front_shell.part")
+  material "LiPo cell" (density: 0.0023 g/mm3)
+  color "#c9ced3"
+  bought
+  designation "MakerFocus 10,000 mAh LiPo, 3.7 V, with protection board, 8.8 x 65 x 112 mm"
+  mass 155 g
+  // Lies flat on the back shell's floor with its leads down.
+  param width: length = 65 mm in 58..67 mm "MEASURE: battery width"
+  param length: length = 109 mm in 100..113 mm "MEASURE: battery length without the protection board"
+  param thick: length = 8.8 mm in 8..12.4 mm "MEASURE: battery thickness"
+  let y1 = front.cell_floor - 0.2 mm
+  let z0 = 15.4 mm
+  sketch plan on xz(-y1) { outline = rect(width, length, center: [0, z0 + length / 2], corner: 1.5 mm) }
+  cell = extrude(plan, thick)
+  // rough: allowed for at the lead end. The maker's 112 mm is taken to include it.
+  sketch end_plan on xz(-(y1 - 3 mm)) { outline = rect(width - 10 mm, 3 mm, center: [0, z0 - 1.5 mm]) }
+  protection = extrude(end_plan, 4 mm)
+  sketch label_plan on cell.front { band = rect(46 mm, 40 mm, center: [0, 76 mm], corner: 1 mm) }
+  label = extrude(label_plan, 0.05 mm)
+  color label "#3f5a78"
+  color protection "#d8a93a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

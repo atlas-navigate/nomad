@@ -1,0 +1,30 @@
+partdown 3
+part "Mesh switch cover" {
+  use front = part("front_shell.part")
+  material "PETG"
+  color "#e0702a"
+  made by print(walls: 3, infill: 100, layer: 0.12 mm)
+  or made by print(process: "SLS"), material "PA12"
+  // Slides with the switch's lever, and hides the slot in both positions.
+  param proud: length = 0.8 mm in 0.4..1.4 mm "Thumb grip sticks out by"
+  let y = front.lever_y
+  let z = front.lever_z + front.lever_shift
+  let out = -front.width / 2
+  // The outer pad runs in a shallow recess in the case.
+  sketch pad_plan on yz(out + 0.05 mm) { outline = rect(6 mm, front.cover_len, center: [y, z], corner: 0.8 mm) }
+  pad = extrude(pad_plan, 0.85 mm)
+  sketch grip_plan on yz(out - proud) { outline = rect(4.2 mm, 5.4 mm, center: [y, z], corner: 0.8 mm) }
+  grip = extrude(grip_plan, proud + 0.4 mm)
+  sketch stem_plan on yz(out + 0.6 mm) { outline = rect(3.6 mm, 3.8 mm, center: [y, z]) }
+  stem = extrude(stem_plan, 2.2 mm)
+  // The inner flange stops it falling out.
+  sketch flange_plan on yz(-front.in_x + 0.1 mm) { outline = rect(5.4 mm, 8.4 mm, center: [y - 0.3 mm, z]) }
+  flange = extrude(flange_plan, 0.8 mm)
+  // The lever fits in here.
+  sketch pocket_plan on yz(-front.in_x + 1 mm) { outline = rect(1.9 mm, 2.3 mm, center: [y, z]) }
+  pocket = cut(pocket_plan, depth: 3.15 mm)
+  sketch ridge_plan on yz(out - proud) { ridges = repeat(rect(5 mm, 0.7 mm), at: row(from: [y, z - 1.6 mm], to: [y, z + 1.6 mm], count: 3)) }
+  ridges = cut(ridge_plan, both: true, depth: 0.35 mm)
+  frame print_bed = place(pad.sides.near([out + 0.4 mm, y - 3 mm, z]), at: [out + 0.4 mm, z])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -13,6 +13,7 @@ NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat i
 | Parts | About $193 before shipping and tax: [NOMAD_BOM.csv](../hardware/NOMAD_BOM.csv) |
 | Wiring | [NOMAD_schematic.pdf](../hardware/NOMAD_schematic.pdf), three sheets: see [Wiring](#wiring) |
 | Print files | [case/](../case) |
+| 3D model to change | [case/model/](../case/model) |
 
 <p align="center"><img src="../renders/nomad_inside_labelled.png" width="560" alt="Inside the phone with the back shell, the battery and the board tray taken off: the GPS antenna screwed onto the GPS board, with the mesh radio and the accelerometer and compass board beside and below it"></p>
 

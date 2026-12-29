@@ -1,0 +1,172 @@
+partdown 3
+part "Front shell" {
+  use board = part("screen_board.part")
+  use screw = part("screw.part")
+  material "PETG"
+  color "#70757c"
+  made by print(walls: 5, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+
+  param width: length = 78 mm in 78..86 mm "Case width"
+  param side_wall: length = 2.4 mm in 2..4 mm "Side walls"
+  param top_wall: length = 4.6 mm in 3..5 mm "Top edge wall"
+  param face_t: length = 1.2 mm in 1..2.4 mm "Front face thickness"
+  param edge_cover: length = 2 mm in 1.2..4 mm "Frame overlaps the glass by"
+  param tray_t: length = 0.8 mm in 0.6..1.6 mm "Divider thickness"
+  param boards_room: length = 6.6 mm in 6.4..14 mm "Depth of the space for the boards"
+  param mid_t: length = 1.6 mm in 1.4..2.4 mm "Board tray thickness"
+  param cell_t: length = 9.5 mm in 8.4..12.4 mm "Thickest battery that fits (MEASURE)"
+  param swell: length = 1.6 mm in 1..2.4 mm "Room for the battery to swell"
+  param height: length = 140 mm in 140..150 mm "Case height"
+  param plate_t: length = 3.2 mm in 2.4..5 mm "Back wall thickness"
+  param sky_d: length = 23 mm in 20..29 mm "MEASURE: GPS antenna diameter"
+  param lever_shift: length = 1 mm in -1..1 mm "Mesh switch position (up is on)"
+  param usb_w: length = 12.8 mm in 11..14 mm "USB-C opening width"
+  param usb_h: length = 6.9 mm in 5.6..7.2 mm "USB-C opening height"
+  param head_hole: length = 5.22 mm in 4.8..6.2 mm "Hole for the screw head"
+  param head_drop: length = 0.2 mm in 0..0.6 mm "Head sits below the face by"
+
+  let tray_front = board.back_y + board.parts_t + 0.2 mm
+  let tray_back = tray_front + tray_t
+  // From front to back: screen board, divider, boards on their tray, then the battery in the back shell.
+  let seam_y = tray_back + boards_room
+  let mid_back = seam_y + mid_t
+  let cell_floor = mid_back + swell + cell_t + 0.2 mm
+  let depth = cell_floor + plate_t
+  let board_top = board.bottom + board.board_h
+  // The mesh antenna screws onto a socket in the top edge.
+  let mesh_x = 25.5 mm
+  // Middle of the tray's shelf.
+  let shelf_z = board_top + 0.9 mm
+  let mid_z = height / 2
+  let in_x = width / 2 - side_wall
+  let in_top = height - top_wall
+  let mid_y = 12 mm
+  // Kept clear of the screen board.
+  let screw_x = width / 2 - 4.8 mm
+  let screw_low = 7 mm
+  let screw_high = height - 6.2 mm
+  let screws = mirrored([[screw_x, screw_low], [screw_x, screw_high]], across: y)
+  // The back shell's insert posts reach up to here, and the shell's own posts stop just short.
+  let post_d = 6.8 mm
+  // why: this height suits an 18 mm screw.
+  let boss_top = 16.6 mm
+  let seat_low = board.bottom - 0.3 mm
+  let head_floor = screw.head_h + head_drop
+  // Where things sit.
+  // Top of the seat for the screen board.
+  let slot_low = board_top + 0.15 mm
+  // Heltec V4, standing on its USB end: middle, lower edge and back face of its board. Its small screen reaches forward through the divider.
+  let radio_x = 20.5 mm
+  let radio_low = 49 mm
+  let radio_y = seam_y - 2.3 mm
+  // SparkFun GPS board, standing with its antenna socket up: middle, lower edge and back face. Its upper edge ends just under the antenna.
+  let gps_x = -12.1 mm
+  let gps_low = 79.2 mm
+  let gps_top = gps_low + 50.8 mm
+  let gps_y = seam_y - 1.4 mm
+  // The GPS antenna screws straight onto that board, so it stands on the socket's axis, in a round well in the top edge.
+  let sky_x = gps_x
+  let sky_y = gps_y - 0.8 mm
+  // why: only 0.25 mm clear all round, so a knock goes into the case and not into the board.
+  let well_r = sky_d / 2 + 0.25 mm
+  let well_out = well_r + 1.6 mm
+  let well_floor = gps_top + 0.1 mm
+  let well_low = well_floor - 1.5 mm
+  // Accelerometer and compass board, below the GPS board. This is the face that rests on the board tray's pads.
+  let motion_x = -10 mm
+  let motion_z = 60.5 mm
+  let motion_back = seam_y - 1.4 mm
+  let lever_y = 14.8 mm
+  let lever_z = 69.6 mm
+  let cover_len = 9.8 mm
+
+  // One deep shell: the frame round the screen and all four sides.
+  sketch outer_plan on xz(-seam_y) { outline = rect(width, height, center: [0, mid_z], corner: 7 mm) }
+  tub = extrude(outer_plan, seam_y)
+  front_bevel = chamfer(edges(tub.front, tub.sides), 1.3 mm)
+  // The hollow. The chin and the corners stay solid.
+  sketch hollow_plan on tub.back {
+    room = rect(2 * in_x, in_top - side_wall, center: [0, (in_top + side_wall) / 2], corner: 4.6 mm)
+    outline = room - repeat(circle(d: post_d), at: screws)
+  }
+  hollow = cut(hollow_plan, depth: seam_y - tray_front)
+  // Room at each corner for the back shell's insert post, 0.2 mm clear, with 1.2 mm of wall left outside.
+  sketch corner_plan on tub.back { outline = repeat(circle(d: post_d + 0.4 mm), at: screws) & rect(width - 2.4 mm, height - 2.4 mm, center: [0, mid_z], corner: 5.8 mm) }
+  corner_room = cut(corner_plan, depth: seam_y - boss_top + 0.1 mm)
+  // Seat for the screen board, 0.3 mm clear at the sides and bottom, and 0.15 mm at the top. Its left side is also the channel for the battery and header wires.
+  sketch seat_plan on xz(-tray_front) { outline = rect(board.board_w + 0.6 mm, slot_low - seat_low, center: [0, (slot_low + seat_low) / 2], corner: [2 mm, 2 mm, 0, 0]) }
+  board_seat = cut(seat_plan, both: true, depth: 2 * (tray_front - face_t))
+  // Open space above the screen board for the wires and the mesh antenna's lead.
+  sketch gps_plan on xz(-3.4 mm) {
+    low = rect(2 * in_x, screw_high - post_d / 2 - 0.5 mm - board_top, center: [0, (screw_high - post_d / 2 - 0.5 mm + board_top) / 2], corner: 1 mm)
+    lead = rect(9.4 mm, 4 mm, center: [-29 mm, board_top])
+    high = rect(61.2 mm, 20 mm, center: [0, in_top - 10 mm], corner: 1 mm)
+    outline = low + lead + high
+  }
+  gps_room = cut(gps_plan, depth: seam_y - 3.4 mm + 1 mm)
+  // A thicker seat under the mesh antenna, so a knock doesn't tear the top wall.
+  sketch jack_plan on xz(-seam_y) { outline = rect(15.6 mm, 2.6 mm, center: [22.5 mm, in_top + 0.1 mm]) }
+  jack_seat = extrude(jack_plan, seam_y - 3 mm)
+  // Front part of the well that the GPS antenna stands in. The back shell has the rest.
+  sketch well_plan on xy(well_low) { outline = circle(r: well_out, center: [sky_x, sky_y]) & rect(60 mm, seam_y, center: [sky_x, seam_y / 2]) }
+  well = extrude(well_plan, height - well_low)
+  sketch bore_plan on xy(height + 1 mm) { outline = circle(r: well_r, center: [sky_x, sky_y]) }
+  well_bore = cut(bore_plan, depth: height + 1 mm - well_floor)
+  // The ledge at its bottom is open for the socket and the board.
+  sketch socket_plan on xy(well_floor + 1 mm) { outline = circle(r: 7 mm, center: [sky_x, sky_y]) + rect(39.4 mm, 10 mm, center: [sky_x, gps_y - 2.1 mm + 5 mm]) }
+  well_gap = cut(socket_plan, depth: 4 mm)
+
+  // The screen window.
+  sketch window_plan on xz(0) { outline = rect(board.board_w - 2 * edge_cover, board.board_h - 2 * edge_cover, center: [0, board.mid_z], corner: 4 mm) }
+  window = cut(window_plan, depth: 4 mm)
+  window_bevel = chamfer(edges(tub.front, window.walls), 0.7 mm)
+
+  // Four M3 screws run from the front corners to brass inserts in the back shell. Their heads sink into these.
+  sketch recess_plan on tub.front { recesses = repeat(circle(d: head_hole), at: screws) }
+  screw_recesses = cut(recess_plan, depth: head_floor)
+  screw_holes = hole(screw_recesses.floor.near([screw_x, head_floor, screw_low]), at: screws, d: 3.4 mm)
+  // One USB-C tunnel, for the board's USB TO UART socket. The other socket stays closed in.
+  // why: only 0.2 mm wider and higher than the largest plug grip USB-C allows, 12.35 x 6.5 mm. The collar closes its inner end.
+  sketch usb_plan on xy(board.bottom + 1 mm) { outline = rect(usb_w, usb_h, center: [board.usb_x, board.usb_y], corner: 2.6 mm) }
+  usb_port = cut(usb_plan, depth: 14 mm)
+  usb_edge = chamfer(edges(tub.sides, usb_port.walls), 0.5 mm)
+  // Lanyard notch in the bottom left corner, with a bar to loop the cord round.
+  sketch notch_plan on xy(6.4 mm) { outline = rect(9.4 mm, 7.8 mm, center: [-23.6 mm, 6.1 mm], corner: 1.6 mm) }
+  notch = cut(notch_plan, depth: 10 mm)
+  sketch bar_plan on yz(-28.8 mm) { outline = rect(3 mm, 3.2 mm, center: [6 mm, 1.9 mm], corner: 1.1 mm) }
+  lanyard_bar = extrude(bar_plan, 10.4 mm)
+  // microSD slot with a thumb scoop, on the right.
+  sketch sd_plan on yz(width / 2 + 1 mm) { outline = rect(3.4 mm, 15 mm, center: [board.back_y + 1 mm, board.sd_z], corner: 1 mm) }
+  sd_slot = cut(sd_plan, depth: width / 2 + 1 mm - 32.5 mm)
+  sketch scoop_plan on yz(width / 2 + 1 mm) { outline = rect(8.6 mm, 21 mm, center: [board.back_y + 1 mm, board.sd_z], corner: 4 mm) }
+  sd_scoop = cut(scoop_plan, depth: 2.6 mm)
+  // A narrower second step, so a fingertip still reaches the card.
+  sketch reach_plan on yz(width / 2 + 1 mm) { outline = rect(5.8 mm, 18 mm, center: [board.back_y + 1 mm, board.sd_z], corner: 2.8 mm) }
+  sd_reach = cut(reach_plan, depth: width / 2 + 1 mm - 35.3 mm)
+  // Mesh antenna hole.
+  sketch sma_plan on xy(height + 1 mm) { outline = circle(d: 6.6 mm, center: [mesh_x, mid_y]) }
+  sma_hole = cut(sma_plan, depth: 9 mm)
+  // Two button holes on the right, over the board's own POWER and BOOT buttons. Each cap reaches past its button, so your thumb can tell them apart.
+  let button_y = board.back_y + board.key_y + 0.2 mm
+  let power_z = board.power_z + 1.3 mm
+  let action_z = board.boot_z - 1.3 mm
+  let seat_x = board.board_w / 2 + 0.3 mm
+  let key_wall = seat_x + 1.6 mm
+  sketch flange_plan on yz(key_wall) { outline = rect(7.9 mm, 8.5 mm, center: [button_y, power_z], corner: 1 mm) + rect(7.9 mm, 8.5 mm, center: [button_y, action_z], corner: 1 mm) }
+  key_pockets = cut(flange_plan, depth: 3 mm)
+  sketch button_plan on yz(width / 2 + 1 mm) { outline = rect(5.4 mm, 8.4 mm, center: [button_y, power_z], corner: 2.4 mm) + rect(5.4 mm, 8.4 mm, center: [button_y, action_z], corner: 2.4 mm) }
+  button_holes = cut(button_plan, depth: width / 2 + 1 mm - key_wall + 0.5 mm)
+  // Mesh switch slot, open at the back so the lever and its cover slide in together.
+  sketch lever_plan on yz(-in_x + 1 mm) { outline = rect(seam_y - lever_y + 3 mm, 6.2 mm, center: [(seam_y + lever_y - 1 mm) / 2, lever_z]) }
+  lever_slot = cut(lever_plan, depth: 6 mm)
+  // Recess the cover slides in.
+  sketch lever_land_plan on yz(-width / 2 + 1 mm) { outline = rect(seam_y - lever_y + 4.2 mm, cover_len + 2.4 mm, center: [(seam_y + lever_y - 2.2 mm) / 2, lever_z]) }
+  lever_land = cut(lever_land_plan, depth: 3 mm)
+
+  frame print_bed = place(tub.front, at: [0, mid_z])
+  frame screw_seats = axis(screw_holes, at: screw_recesses.floor.near([screw_x + 2.15 mm, head_floor, screw_low]))
+  frame power_axis = place(origin: [key_wall, button_y, power_z], z: [-1, 0, 0], x: [0, 1, 0])
+  frame action_axis = place(origin: [key_wall, button_y, action_z], z: [-1, 0, 0], x: [0, 1, 0])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

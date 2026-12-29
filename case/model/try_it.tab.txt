@@ -1,0 +1,379 @@
+{
+ "title": "Try it",
+ "about": "Press the buttons: map, messages, sleep",
+ "show": "world",
+ "format": "4.160",
+ "migratedFrom": "vvrfs2=8w4xyw_s7funn",
+ "physics": 6,
+ "result": "simulated",
+ "place": "patio_table",
+ "joints": {
+  "press_power": {
+   "spring": "0.8 N/mm",
+   "damping": "0.02 Ns/mm"
+  },
+  "press_action": {
+   "spring": "0.8 N/mm",
+   "damping": "0.02 Ns/mm"
+  }
+ },
+ "props": {
+  "page": {
+   "on": "board",
+   "at": [
+    0,
+    "1.2 mm",
+    "screen_board.vz"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "56.4 mm",
+      "93.8 mm",
+      "0.04 mm"
+     ],
+     "color": "#1d2833",
+     "finish": "gloss",
+     "ghost": true
+    }
+   ]
+  },
+  "head": {
+   "on": "board",
+   "at": [
+    0,
+    "1.14 mm",
+    "screen_board.vz + 38 mm"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "52 mm",
+      "11 mm",
+      "0.04 mm"
+     ],
+     "color": "#0c3d57",
+     "ink": "#ffffff",
+     "text": "Mesh: 3 nodes",
+     "ghost": true
+    }
+   ]
+  },
+  "m1": {
+   "on": "board",
+   "at": [
+    "-5 mm",
+    "1.14 mm",
+    "screen_board.vz + 20 mm"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "42 mm",
+      "12 mm",
+      "0.04 mm"
+     ],
+     "color": "#3a4a5a",
+     "ink": "#ffffff",
+     "text": "At the north lake",
+     "ghost": true
+    }
+   ]
+  },
+  "m2": {
+   "on": "board",
+   "at": [
+    "5 mm",
+    "1.14 mm",
+    "screen_board.vz + 4 mm"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "42 mm",
+      "12 mm",
+      "0.04 mm"
+     ],
+     "color": "#35aaf2",
+     "ink": "#1d2833",
+     "text": "On my way",
+     "ghost": true
+    }
+   ]
+  },
+  "m3": {
+   "on": "board",
+   "at": [
+    "-5 mm",
+    "1.14 mm",
+    "screen_board.vz - 12 mm"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "42 mm",
+      "12 mm",
+      "0.04 mm"
+     ],
+     "color": "#3a4a5a",
+     "ink": "#ffffff",
+     "text": "See you there",
+     "ghost": true
+    }
+   ]
+  },
+  "sleep": {
+   "on": "board",
+   "at": [
+    0,
+    "1.06 mm",
+    "screen_board.vz"
+   ],
+   "turn": [
+    "90 deg",
+    0,
+    0
+   ],
+   "opacity": 0,
+   "shapes": [
+    {
+     "box": [
+      "56.6 mm",
+      "94 mm",
+      "0.04 mm"
+     ],
+     "color": "#15181c",
+     "finish": "gloss",
+     "ghost": true
+    }
+   ]
+  },
+  "mug": {
+   "model": "mug",
+   "at": [
+    "190 mm",
+    "150 mm",
+    0
+   ],
+   "turn": [
+    0,
+    0,
+    "40 deg"
+   ]
+  },
+  "keys": {
+   "model": "keys",
+   "at": [
+    "-150 mm",
+    "-20 mm",
+    0
+   ],
+   "turn": [
+    0,
+    0,
+    "25 deg"
+   ]
+  },
+  "bottle": {
+   "model": "water_bottle",
+   "at": [
+    "-230 mm",
+    "300 mm",
+    0
+   ]
+  }
+ },
+ "grips": {
+  "power_button": {
+   "kind": "finger",
+   "at": [
+    "power_button.xmax",
+    "front_shell.button_y",
+    "front_shell.power_z"
+   ],
+   "from": [
+    1,
+    0,
+    0
+   ]
+  },
+  "action_button": {
+   "kind": "finger",
+   "at": [
+    "action_button.xmax",
+    "front_shell.button_y",
+    "front_shell.action_z"
+   ],
+   "from": [
+    1,
+    0,
+    0
+   ]
+  },
+  "design": {
+   "kind": "edge",
+   "at": [
+    "-38 mm",
+    "11 mm",
+    "60 mm"
+   ],
+   "from": [
+    -1,
+    0.3,
+    -0.3
+   ],
+   "thumb": [
+    0,
+    -1,
+    0
+   ]
+  }
+ },
+ "electronics": {
+  "sensors": {
+   "p": {
+    "joint": "press_power"
+   },
+   "a": {
+    "joint": "press_action"
+   }
+  },
+  "loop": {
+   "asleep": "mod(asleep + rose(p > 0.1 mm), 2)",
+   "msgs": "if(asleep, msgs, mod(msgs + rose(a > 0.1 mm), 2))",
+   "show": "msgs * not(asleep)"
+  },
+  "outputs": [
+   {
+    "change": "page",
+    "when": "show",
+    "opacity": 1
+   },
+   {
+    "change": "head",
+    "when": "show",
+    "opacity": 1
+   },
+   {
+    "change": "m1",
+    "when": "show",
+    "opacity": 1
+   },
+   {
+    "change": "m2",
+    "when": "show",
+    "opacity": 1
+   },
+   {
+    "change": "m3",
+    "when": "show",
+    "opacity": 1
+   },
+   {
+    "change": "sleep",
+    "when": "asleep",
+    "opacity": 1
+   },
+   {
+    "sound": "click",
+    "when": "max(p > 0.1 mm, a > 0.1 mm)"
+   }
+  ]
+ },
+ "sounds": {
+  "click": [
+   {
+    "wave": "noise",
+    "t": [
+     0
+    ],
+    "for": "0.02 s",
+    "frequency": "2600 Hz",
+    "level": [
+     0.25,
+     0
+    ]
+   }
+  ]
+ },
+ "camera": {
+  "from": [
+   "24 deg",
+   "9 deg"
+  ],
+  "at": [
+   0,
+   0,
+   "106 mm"
+  ],
+  "span": "380 mm"
+ },
+ "scenes": [
+  {
+   "title": "Map and messages",
+   "duration": "7 s",
+   "steps": [
+    {
+     "t": "0.8 s",
+     "for": "0.5 s",
+     "drive": "press_action",
+     "to": "0.19 mm",
+     "grip": "action_button",
+     "steady": true,
+     "most": "12 N",
+     "button": "Read messages"
+    },
+    {
+     "t": "3 s",
+     "for": "0.5 s",
+     "drive": "press_action",
+     "to": "0.19 mm",
+     "grip": "action_button",
+     "steady": true,
+     "most": "12 N",
+     "button": "Back to the map"
+    },
+    {
+     "t": "5.2 s",
+     "for": "0.5 s",
+     "drive": "press_power",
+     "to": "0.19 mm",
+     "grip": "power_button",
+     "steady": true,
+     "most": "12 N",
+     "button": "Sleep or wake"
+    }
+   ]
+  }
+ ]
+}

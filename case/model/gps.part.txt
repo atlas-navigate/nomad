@@ -1,0 +1,45 @@
+partdown 3
+part "GPS board" {
+  use front = part("front_shell.part")
+  material "Electronics" (density: 0.0018 g/mm3)
+  color "#b3202a"
+  bought
+  designation "SparkFun GNSS L1/L5 Breakout, NEO-F10N, SMA (GPS-24114)"
+  mass 9.75 g
+  // Sizes and places are from SparkFun's own drawing, board file and 3D model. It stands with its antenna socket up and its parts towards the screen.
+  let cx = front.gps_x
+  let z0 = front.gps_low
+  let y1 = front.gps_y
+  let holes = grid(center: [cx, z0 + 25.4 mm], count: [2, 2], step: [33.02 mm, 45.72 mm])
+  let left_row = row(from: [cx - 17.78 mm, z0 + 13.97 mm], to: [cx - 17.78 mm, z0 + 26.67 mm], count: 6)
+  let right_row = row(from: [cx + 17.78 mm, z0 + 13.97 mm], to: [cx + 17.78 mm, z0 + 34.29 mm], count: 9)
+  sketch plan on xz(-y1) { outline = rect(38.1 mm, 50.8 mm, center: [cx, z0 + 25.4 mm]) - rect(8.4 mm, 2.8 mm, center: [cx, z0 + 50.8 mm]) - repeat(circle(d: 3.3 mm), at: holes) - repeat(circle(d: 1 mm), at: left_row) - repeat(circle(d: 1 mm), at: right_row) }
+  board = extrude(plan, 1.6 mm)
+  sketch pads_plan on board.front { pads = repeat(circle(d: 1.9 mm), at: left_row) - repeat(circle(d: 1 mm), at: left_row) + repeat(circle(d: 1.9 mm), at: right_row) - repeat(circle(d: 1 mm), at: right_row) }
+  pads = extrude(pads_plan, 0.1 mm)
+  sketch module_plan on board.front { outline = rect(16 mm, 12.2 mm, center: [cx, z0 + 30.48 mm]) }
+  module = extrude(module_plan, 2.4 mm)
+  sketch usb_plan on board.front { outline = rect(8.94 mm, 7.3 mm, center: [cx, z0 + 2.35 mm]) }
+  usb = extrude(usb_plan, 3.3 mm)
+  sketch chips_plan on board.front { outline = rect(9.9 mm, 6 mm, center: [cx, z0 + 16.51 mm]) + rect(3 mm, 2.9 mm, center: [cx, z0 + 10.16 mm]) + rect(2.9 mm, 3 mm, center: [cx - 11.43 mm, z0 + 11.43 mm]) }
+  chips = extrude(chips_plan, 1.5 mm)
+  sketch cell_plan on board.front { outline = circle(d: 4.8 mm, center: [cx + 10.16 mm, z0 + 12.7 mm]) }
+  backup_cell = extrude(cell_plan, 1.5 mm)
+  sketch legs_plan on board.front { outline = repeat(rect(1.2 mm, 4.2 mm), at: [[cx, z0 + 47.4 mm], [cx - 2.54 mm, z0 + 47.4 mm], [cx + 2.54 mm, z0 + 47.4 mm]]) }
+  legs = extrude(legs_plan, 1 mm)
+  // The SMA socket straddles the edge of the board.
+  let sy = y1 - 0.8 mm
+  sketch flange_plan on xy(z0 + 49.4 mm) { outline = rect(8.2 mm, 6.4 mm, center: [cx, sy]) }
+  flange = extrude(flange_plan, 1.4 mm)
+  sketch thread_plan on flange.top { outline = circle(d: 6.2 mm, center: [cx, sy]) }
+  thread = extrude(thread_plan, 6.2 mm)
+  color pads "#c3c6c8"
+  color module "#b9bdc0"
+  color usb "#b9bdc0"
+  color chips "#2b2f35"
+  color backup_cell "#c3c6c8"
+  color legs "#d6b04a"
+  color flange "#d6b04a"
+  color thread "#d6b04a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

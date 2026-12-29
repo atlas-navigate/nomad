@@ -174,6 +174,13 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 
 A printed case of 140 x 78 x 35 mm holds a 10,000 mAh battery, the screen board, a Heltec V4 mesh radio, a SparkFun NEO-F10N GPS board and an accelerometer and compass board. The GPS uses two bands, which helps between tall buildings. Its antenna screws straight onto that board, through the top of the case.
 
+<table><tr>
+<td align="center"><img src="renders/nomad_exploded_labelled.png" width="380" alt="Every part of the phone pulled apart and named, from the back shell to the front shell"><br><sub>Every part</sub></td>
+<td align="center"><img src="renders/nomad_wiring.png" width="250" alt="The open phone from the front, with the wires running to the GPS board, the compass board, the mesh switch and the mesh radio"><br><sub>The wires inside</sub></td>
+</tr></table>
+
+<p align="center"><a href="hardware/NOMAD_schematic.pdf"><img src="hardware/NOMAD_wiring.png" width="900" alt="Wiring drawing: which hole each of the 19 numbered wires goes in on the real boards, with close-ups of both battery sockets and the three-pin mesh switch"></a><br><sub>Where each wire goes. The <a href="hardware/NOMAD_schematic.pdf">PDF</a> also has the schematic and 14 polarity and wiring checks</sub></p>
+
 **Nobody has built it yet.** What to buy, how to wire and print it, and what to check first: [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Deploy it
@@ -400,7 +407,7 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 
 | Folder | What is in it |
 |---|---|
-| `case/` | STL files, print set (3MF) and the assembly (STEP) |
+| `case/` | STL files, print set (3MF), the assembly (STEP), and the editable 3D model in `case/model/` |
 | `renders/`, `screens/` | Pictures of the phone, and its real screens drawn by the firmware code |
 | `hardware/` | Wiring drawings (schematic, positions on the boards, polarity checks: PDF, SVG, PNG) and parts list (CSV) |
 | `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, ATAK, updates, screens. Tested on a PC |

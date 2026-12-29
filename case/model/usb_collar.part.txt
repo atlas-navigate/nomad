@@ -1,0 +1,28 @@
+partdown 3
+part "USB collar" {
+  use board = part("screen_board.part")
+  use front = part("front_shell.part")
+  material "PETG"
+  color "#70757c"
+  made by print(walls: 3, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+  // why: the board drops in from behind, so the shell itself can't close round the socket. This ring slides over the socket first.
+  param gap: length = 0.15 mm in 0.05..0.4 mm "Gap round the USB-C socket"
+  let low = front.seat_low + 0.1 mm
+  let top = board.pcb_z0 - 0.2 mm
+  let lcd = board.bottom + 2.3 mm
+  let y0 = board.glass_y + 2.1 mm
+  let y1 = front.tray_back
+  let y2 = board.back_y - 1.2 mm
+  // The body fills the space between the chin, the back of the glass and the circuit board's edge. Its back fills a window in the divider, so it can't move and the tunnel stays closed all round.
+  sketch side on yz(board.usb_x - 8.5 mm) { outline = polygon([[y0, low], [y1, low], [y1, top], [y2, top], [y2, lcd], [y2 - 0.4 mm, lcd], [y0, lcd - 0.6 * (y2 - 0.4 mm - y0)]]) }
+  body = extrude(side, 17 mm)
+  // The tunnel carries on through it, down to a floor level with the socket's mouth.
+  sketch tunnel_plan on xy(board.usb_z) { outline = rect(front.usb_w, front.usb_h, center: [board.usb_x, board.usb_y], corner: 2.6 mm) }
+  tunnel = cut(tunnel_plan, depth: 4 mm)
+  // The socket's metal shell fits through this hole.
+  sketch socket_plan on xy(top + 1 mm) { outline = rect(9 mm + 2 * gap, 3.2 mm + 2 * gap, center: [board.usb_x, board.usb_y], corner: 1.4 mm + gap) }
+  socket = cut(socket_plan, depth: 5 mm)
+  frame print_bed = place(body.sides.near([board.usb_x + 8 mm, y1 - 0.3 mm, top]), at: [board.usb_x, board.usb_y])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

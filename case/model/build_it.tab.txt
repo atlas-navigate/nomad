@@ -1,0 +1,1230 @@
+{
+ "title": "Build it",
+ "about": "Print the case, wire the boards, close it up",
+ "show": "build",
+ "format": "4.160",
+ "migratedFrom": "ox900q=yr1mnz_qivlea",
+ "before": [
+  {
+   "title": "Measure your screen board first",
+   "note": "Its maker gives no thickness. Measure the glass and board together, the tallest part on the back with the 40-pin socket off, the four metal standoffs, the bare glass below the circuit board, and how far the POWER and BOOT buttons stick out. Check that the BAT plug fits in the 3.7 mm between the circuit board and the case wall. Type them into the Screen board sizes marked MEASURE. The case follows."
+  },
+  {
+   "title": "Screw the GPS antenna onto its board",
+   "note": "Do this with nothing else around it. The antenna has a flat base with its nut inside, and it has to tighten fully on the board's gold socket. Look at the gap that is left between its base and the edge of the board: it should be about 0.6 mm. If the base touches the board first, stop and don't print, because the socket is too short for it. Measure how wide the antenna is, and type it into the Front shell size marked MEASURE. Then screw the mesh antenna onto its own lead: it needs a lead with at least 13 mm of thread."
+  },
+  {
+   "title": "Measure your battery",
+   "note": "The space takes a battery up to {front_shell.cell_t / 1 mm:1} mm thick, 67 mm wide and 117 mm long with its protection board. The MakerFocus one is listed as 8.8 x 65 x 112 mm, give or take 2 mm, so measure yours before you print. If it's thicker, type its thickness into the Front shell, and the case grows to match. Type its sizes into the Battery too. Don't press on it with the calipers."
+  },
+  {
+   "title": "Cut two links on the GPS board, then test it",
+   "note": "On the back of the board, cut the thin traces between the pads of the two links marked USB-TX and USB-RX. Until you do, its USB chip shares the phone's data wires. Check with a meter that they're open. The board's own USB socket can't read the receiver after that. Then power it from 3.3 V on the 3V3 pin, screw the antenna on, and get a position outdoors before you print. Waveshare rates the antenna from 3.3 V, and the board may give it about 3.2 V, so this test matters."
+  },
+  {
+   "title": "Load firmware on both boards",
+   "note": "Load Meshtastic 2.7.20 or newer (heltec-v4) on the Heltec, set it to US915 and limit it to 22 dBm. At full power it can draw more than the small mesh switch is rated for. The commands are in the build guide. Then load NOMAD on the screen board through its USB TO UART socket. The Heltec's own USB socket is closed in later. Fit an antenna before you power the radio."
+  },
+  {
+   "title": "Try one insert in a scrap print",
+   "note": "The set doesn't say what hole its inserts need. Print a small block with a {insert.hole_d as length:1} hole, {insert.length + 1 mm as length:0} deep, and melt one in. If it drops in, make the hole smaller. If plastic wells up over the brass, make it larger. Type the size into the M3 heat-set insert's hole before you print the back shell."
+  }
+ ],
+ "buy": [
+  {
+   "name": "Preciva M3 insert and screw set, 360 pieces",
+   "note": "Holds the four inserts, four screws, insert tips and hex key",
+   "count": 1
+  },
+  {
+   "name": "microSD card, 64 GB, marked A1",
+   "note": "The map with its house numbers takes 31.5 GB, so a 32 GB card is too small",
+   "count": 1
+  },
+  {
+   "name": "MX1.25 lead, 2-pin",
+   "note": "Battery (BAT). Check the plug against your board before you order.",
+   "count": 1
+  },
+  {
+   "name": "JST-PH 2.0 socket, 2-pin, with wires",
+   "note": "Matches the plug on your battery",
+   "count": 1
+  },
+  {
+   "name": "45 °C cut-out, normally closed",
+   "note": "KSD9700 type, rated for at least 3 A. In the battery's + wire",
+   "count": 1
+  },
+  {
+   "name": "Resistor, 4.7 kΩ",
+   "note": "In the radio's TX wire",
+   "count": 1
+  },
+  {
+   "name": "SH1.25 battery lead, 2-pin",
+   "note": "For the Heltec. It comes with the board.",
+   "count": 1
+  },
+  {
+   "name": "28 AWG silicone wire",
+   "note": "Signals. Use 24 AWG for the battery leads."
+  },
+  {
+   "name": "Polyimide (Kapton) tape, 25 mm"
+  },
+  {
+   "name": "Thin double-sided foam tape, 0.2 to 0.5 mm",
+   "note": "For the Heltec, the GPS board, the compass board and the battery"
+  },
+  {
+   "name": "Heat-shrink tube, 1.5 to 3 mm"
+  },
+  {
+   "name": "Neutral-cure silicone or hot glue",
+   "note": "Holds the slide switch"
+  }
+ ],
+ "tools": [
+  "3D printer",
+  "Hex key for M3 screws (in the insert set)",
+  "Soldering iron with an M3 insert tip (tips are in the set)",
+  "Flush cutters",
+  "Solder wick",
+  "Multimeter",
+  "Calipers"
+ ],
+ "steps": [
+  {
+   "title": "Take the 40-pin socket off",
+   "note": "It's too tall for the case. Snip its plastic away a little at a time, then lift the pins off one by one with the iron and clean the pads. Don't lever on it, since the pads tear. Nothing on the back may then stand taller than {screen_board.parts_t as length:1}.",
+   "moves": [
+    {
+     "on": "board",
+     "up": "+y"
+    }
+   ]
+  },
+  {
+   "title": "Cover the two spare USB sockets",
+   "note": "Put polyimide tape over the Heltec's USB socket, and over the screen board's second socket, the one that isn't marked USB TO UART. Only that marked one may charge the phone, because two chargers on one cell can overcharge it.",
+   "show": [
+    "radio",
+    "board"
+   ]
+  },
+  {
+   "title": "Solder the radio wires to the pads",
+   "note": "Pin 1 is at the end away from the USB sockets. On the Heltec, use the row marked RX and TX. Pin 31 (GPIO32) goes to its TX (43) through the 4.7 kΩ resistor. Pin 16 (GPIO28) goes straight to its RX (44), and pin 13 to its GND. Leave the Heltec's pin headers off. Thread the wires through the narrow slot at the right of the divider before you solder the radio end. Leave about 80 mm spare on every wire, so the case can open like a book. The spare lies in the empty pocket in the lower half of the phone.",
+   "wires": [
+    {
+     "color": [
+      "green"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-29.00 mm",
+      "6.75 mm",
+      "59.30 mm"
+     ],
+     "to": [
+      "radio",
+      "31.93 mm",
+      "14.70 mm",
+      "65.16 mm"
+     ],
+     "via": [
+      [
+       "-24.00 mm",
+       "9.20 mm",
+       "58.00 mm"
+      ],
+      [
+       "26.80 mm",
+       "9.40 mm",
+       "60.00 mm"
+      ],
+      [
+       "31.50 mm",
+       "11.00 mm",
+       "63.50 mm"
+      ],
+      [
+       "31.93 mm",
+       "13.60 mm",
+       "65.16 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "yellow"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "79.62 mm"
+     ],
+     "to": [
+      "radio",
+      "31.93 mm",
+      "14.70 mm",
+      "62.62 mm"
+     ],
+     "via": [
+      [
+       "-18.60 mm",
+       "9.00 mm",
+       "78.60 mm"
+      ],
+      [
+       "-17.00 mm",
+       "10.00 mm",
+       "64.00 mm"
+      ],
+      [
+       "27.60 mm",
+       "10.30 mm",
+       "58.40 mm"
+      ],
+      [
+       "32.40 mm",
+       "11.40 mm",
+       "61.00 mm"
+      ],
+      [
+       "31.93 mm",
+       "13.60 mm",
+       "62.62 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "black"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-29.00 mm",
+      "6.75 mm",
+      "82.16 mm"
+     ],
+     "to": [
+      "radio",
+      "31.93 mm",
+      "14.70 mm",
+      "52.46 mm"
+     ],
+     "via": [
+      [
+       "-26.00 mm",
+       "9.40 mm",
+       "81.00 mm"
+      ],
+      [
+       "-18.60 mm",
+       "10.40 mm",
+       "72.00 mm"
+      ],
+      [
+       "-14.00 mm",
+       "10.60 mm",
+       "56.00 mm"
+      ],
+      [
+       "27.60 mm",
+       "10.20 mm",
+       "54.50 mm"
+      ],
+      [
+       "32.40 mm",
+       "11.40 mm",
+       "53.00 mm"
+      ],
+      [
+       "31.93 mm",
+       "13.60 mm",
+       "52.46 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Solder the eight GPS and motion sensor wires",
+   "note": "Four go to the GPS board's row marked External Serial: its 3V3 to pin 18, its GND to pin 19, its RX to pin 20 (GPIO29) and its TX to pin 22 (GPIO30). Use 3V3, never 5V. Four go to the accelerometer and compass board: VIN to pin 2 (3.3 V), GND to pin 5, SCL to pin 6 (GPIO8) and SDA to pin 4 (GPIO7). Go by the names printed on both boards. Thread all eight through the tall notch at the left of the divider first, and leave about 80 mm spare on each. The GPS wires go up to their board, and the motion sensor wires go down to theirs.",
+   "show": [
+    "board",
+    "gps",
+    "compass"
+   ],
+   "wires": [
+    {
+     "color": [
+      "black"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-29.00 mm",
+      "6.75 mm",
+      "74.54 mm"
+     ],
+     "to": [
+      "gps",
+      "-29.88 mm",
+      "15.50 mm",
+      "93.17 mm"
+     ],
+     "via": [
+      [
+       "-31.80 mm",
+       "9.00 mm",
+       "77.00 mm"
+      ],
+      [
+       "-32.40 mm",
+       "12.20 mm",
+       "82.00 mm"
+      ],
+      [
+       "-32.60 mm",
+       "14.40 mm",
+       "91.00 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "red"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "77.08 mm"
+     ],
+     "to": [
+      "gps",
+      "-29.88 mm",
+      "15.50 mm",
+      "98.25 mm"
+     ],
+     "via": [
+      [
+       "-26.00 mm",
+       "9.00 mm",
+       "79.00 mm"
+      ],
+      [
+       "-30.90 mm",
+       "9.60 mm",
+       "81.00 mm"
+      ],
+      [
+       "-33.20 mm",
+       "12.60 mm",
+       "87.00 mm"
+      ],
+      [
+       "-32.80 mm",
+       "14.40 mm",
+       "97.00 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "green"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "74.54 mm"
+     ],
+     "to": [
+      "gps",
+      "-29.88 mm",
+      "15.50 mm",
+      "100.79 mm"
+     ],
+     "via": [
+      [
+       "-26.00 mm",
+       "10.20 mm",
+       "77.00 mm"
+      ],
+      [
+       "-31.20 mm",
+       "10.60 mm",
+       "80.00 mm"
+      ],
+      [
+       "-34.20 mm",
+       "13.10 mm",
+       "88.00 mm"
+      ],
+      [
+       "-33.40 mm",
+       "14.40 mm",
+       "100.00 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "white"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "72.00 mm"
+     ],
+     "to": [
+      "gps",
+      "-29.88 mm",
+      "15.50 mm",
+      "103.33 mm"
+     ],
+     "via": [
+      [
+       "-26.00 mm",
+       "10.50 mm",
+       "75.00 mm"
+      ],
+      [
+       "-31.60 mm",
+       "10.20 mm",
+       "83.00 mm"
+      ],
+      [
+       "-34.20 mm",
+       "14.20 mm",
+       "92.00 mm"
+      ],
+      [
+       "-33.40 mm",
+       "14.40 mm",
+       "103.00 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "red"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "97.40 mm"
+     ],
+     "to": [
+      "compass",
+      "-16.35 mm",
+      "14.90 mm",
+      "66.85 mm"
+     ],
+     "via": [
+      [
+       "-19.60 mm",
+       "9.00 mm",
+       "95.00 mm"
+      ],
+      [
+       "-19.60 mm",
+       "9.20 mm",
+       "80.00 mm"
+      ],
+      [
+       "-30.60 mm",
+       "9.80 mm",
+       "77.60 mm"
+      ],
+      [
+       "-30.80 mm",
+       "13.00 mm",
+       "77.40 mm"
+      ],
+      [
+       "-26.00 mm",
+       "14.60 mm",
+       "76.80 mm"
+      ],
+      [
+       "-18.00 mm",
+       "14.00 mm",
+       "72.00 mm"
+      ],
+      [
+       "-16.35 mm",
+       "13.90 mm",
+       "67.20 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "black"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-29.00 mm",
+      "6.75 mm",
+      "92.32 mm"
+     ],
+     "to": [
+      "compass",
+      "-16.35 mm",
+      "14.90 mm",
+      "61.77 mm"
+     ],
+     "via": [
+      [
+       "-31.60 mm",
+       "9.40 mm",
+       "90.00 mm"
+      ],
+      [
+       "-31.80 mm",
+       "10.60 mm",
+       "79.40 mm"
+      ],
+      [
+       "-31.40 mm",
+       "13.60 mm",
+       "76.40 mm"
+      ],
+      [
+       "-26.00 mm",
+       "13.40 mm",
+       "75.60 mm"
+      ],
+      [
+       "-21.00 mm",
+       "13.40 mm",
+       "66.00 mm"
+      ],
+      [
+       "-16.35 mm",
+       "13.90 mm",
+       "61.77 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "yellow"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "92.32 mm"
+     ],
+     "to": [
+      "compass",
+      "-16.35 mm",
+      "14.90 mm",
+      "59.23 mm"
+     ],
+     "via": [
+      [
+       "-20.80 mm",
+       "10.40 mm",
+       "90.00 mm"
+      ],
+      [
+       "-20.80 mm",
+       "10.60 mm",
+       "79.60 mm"
+      ],
+      [
+       "-30.00 mm",
+       "11.00 mm",
+       "76.40 mm"
+      ],
+      [
+       "-30.40 mm",
+       "14.60 mm",
+       "75.90 mm"
+      ],
+      [
+       "-25.00 mm",
+       "15.40 mm",
+       "74.40 mm"
+      ],
+      [
+       "-22.40 mm",
+       "14.60 mm",
+       "62.00 mm"
+      ],
+      [
+       "-16.35 mm",
+       "13.90 mm",
+       "59.23 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "blue"
+     ],
+     "d": "1 mm",
+     "ends": [
+      "solder",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-22.60 mm",
+      "6.75 mm",
+      "94.86 mm"
+     ],
+     "to": [
+      "compass",
+      "-16.35 mm",
+      "14.90 mm",
+      "56.69 mm"
+     ],
+     "via": [
+      [
+       "-18.2 mm",
+       "10.2 mm",
+       "92 mm"
+      ],
+      [
+       "-18.2 mm",
+       "10.4 mm",
+       "79.4 mm"
+      ],
+      [
+       "-28.6 mm",
+       "10.2 mm",
+       "77.6 mm"
+      ],
+      [
+       "-31 mm",
+       "10.8 mm",
+       "75.4 mm"
+      ],
+      [
+       "-31 mm",
+       "13.4 mm",
+       "75.2 mm"
+      ],
+      [
+       "-25.4 mm",
+       "14.2 mm",
+       "73 mm"
+      ],
+      [
+       "-23.6 mm",
+       "14.2 mm",
+       "60 mm"
+      ],
+      [
+       "-16.35 mm",
+       "13.9 mm",
+       "56.69 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Make the battery lead, without the battery",
+   "note": "Start from the socket that fits your battery's plug. Put the 45 °C cut-out in its + wire, then split it two ways: one pair to the BAT plug, and one pair to the Heltec's battery plug, with the slide switch in that pair's + wire. The switch has three pins: battery + goes to the middle one, the top one goes to the Heltec, and the bottom one stays empty. Up is on. It turns off the mesh radio only. On the Heltec, use the socket marked Bat, not the one marked Sol. Go by the + and − printed beside each socket, not by wire colors: on the Heltec, + is the contact nearer the middle of the board. On the screen board, + is the contact nearer the 40-pin pads. Cover every joint with heat-shrink. The split and the battery's plug lie in the empty pocket below the boards, behind the divider: it is about 70 x 30 mm and {(front_shell.seam_y - front_shell.tray_back) / 1 mm:1} mm deep. Push the BAT plug home now, while you can reach it. It has about 5 mm beside it once the board is in the case, so bend its wires close to the plug. Twist each red wire together with its partner, so their magnetism cancels, and keep them at least 10 mm from the middle of the compass board.",
+   "wires": [
+    {
+     "color": [
+      "red"
+     ],
+     "d": "1.4 mm",
+     "ends": [
+      "attached",
+      "solder"
+     ],
+     "from": [
+      "board",
+      "-28.40 mm",
+      "8.40 mm",
+      "44.50 mm"
+     ],
+     "to": [
+      "radio_switch",
+      "-29.10 mm",
+      "14.80 mm",
+      "69.60 mm"
+     ],
+     "via": [
+      [
+       "-31.20 mm",
+       "9.80 mm",
+       "47.00 mm"
+      ],
+      [
+       "-31.60 mm",
+       "13.00 mm",
+       "50.00 mm"
+      ],
+      [
+       "-28.40 mm",
+       "15.40 mm",
+       "56.00 mm"
+      ],
+      [
+       "-26.60 mm",
+       "15.60 mm",
+       "66.00 mm"
+      ],
+      [
+       "-26.60 mm",
+       "14.80 mm",
+       "69.60 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "red"
+     ],
+     "d": "1.4 mm",
+     "ends": [
+      "solder",
+      "attached"
+     ],
+     "from": [
+      "radio_switch",
+      "-29.10 mm",
+      "14.80 mm",
+      "72.10 mm"
+     ],
+     "to": [
+      "radio",
+      "17.00 mm",
+      "18.40 mm",
+      "49.40 mm"
+     ],
+     "via": [
+      [
+       "-26.80 mm",
+       "16.60 mm",
+       "72.60 mm"
+      ],
+      [
+       "-24.60 mm",
+       "16.80 mm",
+       "68.00 mm"
+      ],
+      [
+       "-24.60 mm",
+       "16.80 mm",
+       "50.00 mm"
+      ],
+      [
+       "-20.00 mm",
+       "16.80 mm",
+       "46.00 mm"
+      ],
+      [
+       "5.00 mm",
+       "16.90 mm",
+       "42.20 mm"
+      ],
+      [
+       "16.20 mm",
+       "17.40 mm",
+       "42.20 mm"
+      ],
+      [
+       "17.00 mm",
+       "18.40 mm",
+       "45.60 mm"
+      ]
+     ]
+    },
+    {
+     "color": [
+      "black"
+     ],
+     "d": "1.4 mm",
+     "ends": [
+      "attached",
+      "attached"
+     ],
+     "from": [
+      "board",
+      "-28.40 mm",
+      "8.40 mm",
+      "41.50 mm"
+     ],
+     "to": [
+      "radio",
+      "15.30 mm",
+      "18.40 mm",
+      "49.40 mm"
+     ],
+     "via": [
+      [
+       "-31.20 mm",
+       "9.60 mm",
+       "43.00 mm"
+      ],
+      [
+       "-31.60 mm",
+       "13.00 mm",
+       "45.00 mm"
+      ],
+      [
+       "-27.00 mm",
+       "14.40 mm",
+       "44.00 mm"
+      ],
+      [
+       "5.00 mm",
+       "14.60 mm",
+       "43.80 mm"
+      ],
+      [
+       "13.40 mm",
+       "15.40 mm",
+       "44.20 mm"
+      ],
+      [
+       "15.30 mm",
+       "18.00 mm",
+       "46.20 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Test it all on the bench",
+   "note": "Power the screen board from USB TO UART, with no battery and the mesh antenna fitted. Check touch, the board's POWER and BOOT buttons, the compass, that it holds steady when you tilt the phone (that uses the accelerometer), a GPS fix near a window, and that the screen sees the radio. Slide the mesh switch off and on: NOMAD should say so on its screen. Fix faults now, while you can reach them, but unplug the power before you touch any GPS wire."
+  },
+  {
+   "title": "Lay the back shell down",
+   "note": "Open side up, on a soft cloth. Print it that way up too, in PETG with solid infill and no supports.",
+   "moves": [
+    {
+     "on": "back",
+     "up": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Melt in the four brass inserts",
+   "note": "Use the {insert.length / 1 mm:0} mm long ones (M3*6*4). Fit the insert tip, set the iron to about 230 °C, and let the heat pull each one straight down until it's level with the top of its post. The posts are tall, so steady each one with your other hand, well below the hot end. Press it flat with something metal while it cools. Work in fresh air, and keep the battery well away from the iron.",
+   "moves": [
+    {
+     "add": "inserts",
+     "on": "back",
+     "from": "-y",
+     "by": "press"
+    }
+   ]
+  },
+  {
+   "title": "Lay the board tray flat",
+   "note": "Smooth side down, with its rails and pegs up. It carries the Heltec, the GPS board, the compass board and the mesh switch. Print it that way up too, solid and without supports.",
+   "moves": [
+    {
+     "on": "tray",
+     "up": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Set the Heltec on its two rails",
+   "note": "It stands low on the right side, with its small screen facing you, its USB socket at the bottom and its pointed end up. The two sockets on its back drop into the openings in the tray. Put heat-proof tape over those openings on the other side, where the battery goes. Thin foam tape on the rails holds the board, inside the small stops. Leave its small screen on: it fits through the divider. Peel nothing off it.",
+   "moves": [
+    {
+     "add": "radio",
+     "on": "tray",
+     "from": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Set the compass board on its pegs",
+   "note": "This is the accelerometer and compass board. It goes on the four short pegs left of the Heltec, parts up, with its six pads to the left. Fix it with thin foam tape on the pads.",
+   "moves": [
+    {
+     "add": "compass",
+     "on": "tray",
+     "from": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Set the GPS board on its pegs",
+   "note": "Do this after you've cut the two USB links on its back, as in the notes above. It goes on the four pegs at the top left, parts up, with its gold antenna socket at the top. The antenna screws straight onto that socket when the case is closed. Lead the wires out at the left.",
+   "moves": [
+    {
+     "add": "gps",
+     "on": "tray",
+     "from": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Glue the mesh switch on its block",
+   "note": "Lever out through the side, body against the stop. Keep glue off the lever, and let it dry before you slide it.",
+   "moves": [
+    {
+     "add": "radio_switch",
+     "on": "tray",
+     "from": "-y",
+     "glue": true
+    }
+   ]
+  },
+  {
+   "title": "Push the cover onto the switch lever",
+   "note": "The orange cover's pocket goes over the lever, thumb grip outward. It isn't glued: the case wall holds it once it's closed. Slide it both ways to try it. Up is on.",
+   "moves": [
+    {
+     "add": "switch_cover",
+     "on": "tray",
+     "from": "-x"
+    }
+   ]
+  },
+  {
+   "title": "Tape the battery into the back shell",
+   "note": "Not yet: first put a 45 °C cut-out in its + lead, as the build guide explains. Until then, test from USB only, as on the bench. When you do fit it: flat on thin tape, between the two walls, leads toward the bottom of the phone. Fill the gap at each side with a strip of thin foam, so it can't slide. Leave the gap in front of it empty: the cell needs room to swell. Never bend, press or pierce it, and don't use a dented one.",
+   "moves": [
+    {
+     "add": "battery",
+     "on": "back",
+     "from": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Set the board tray over the battery",
+   "note": "Feed the battery's lead forward through the opening low on the left, then lower the tray until its edge sits in the step round the shell. The heat cut-out lies flat on the cell inside that opening, under heat-proof tape. No wire may be caught between the tray and the cell. The tray lifts out again, so you can change the battery later.",
+   "moves": [
+    {
+     "add": "tray",
+     "on": "back",
+     "from": "-y"
+    }
+   ]
+  },
+  {
+   "title": "Lay the front shell face down",
+   "note": "Clear any strings from the USB, card and button openings, and try your cable's plug in the USB opening.",
+   "moves": [
+    {
+     "on": "front",
+     "up": "+y"
+    }
+   ]
+  },
+  {
+   "title": "Push the two buttons out through the side",
+   "note": "From inside, stem first. The ridged orange one is Power and goes nearest the top. Both should slide freely.",
+   "moves": [
+    {
+     "add": "power_button",
+     "on": "front",
+     "from": "+y",
+     "slide": [
+      "-6.7 mm",
+      0,
+      0
+     ]
+    },
+    {
+     "add": "action_button",
+     "on": "front",
+     "from": "+y",
+     "slide": [
+      "-6.7 mm",
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Bolt in the mesh antenna's jack",
+   "note": "It goes at the right, seen from the front. Nut outside, hex inside. Hold the hex still so the thin cable doesn't twist. The GPS antenna needs no jack: the big round opening beside it is for the antenna itself.",
+   "moves": [
+    {
+     "add": "jack",
+     "on": "front",
+     "from": "+y",
+     "slide": [
+      0,
+      0,
+      "-18 mm"
+     ]
+    },
+    {
+     "add": "jack_nut",
+     "on": "front",
+     "from": "+z",
+     "by": "screw"
+    }
+   ]
+  },
+  {
+   "title": "Slide the collar over the USB socket",
+   "note": "It goes on the socket marked USB TO UART, wide opening outward, until the socket's end is level with the floor inside. It should be snug. If it binds, file its hole a little, and don't force it. No glue: the case holds it.",
+   "moves": [
+    {
+     "add": "usb_collar",
+     "on": "board",
+     "from": "-z"
+    }
+   ]
+  },
+  {
+   "title": "Lay the screen board in",
+   "note": "Glass down, USB sockets toward the chin. The collar drops in behind the USB opening, and its edge should meet the chin with no gap. Press each side button: it should not touch the board's own button yet. Peel the film last.",
+   "moves": [
+    {
+     "add": "board",
+     "on": "front",
+     "from": "+y"
+    }
+   ]
+  },
+  {
+   "title": "Clip the mesh antenna cable to the radio",
+   "note": "Press it straight down onto the gold connector at the Heltec's pointed end, marked 915. The other antenna socket, under its small screen, is for Wi-Fi: leave it. The jack is only about 40 mm away, so a short lead is best. Lay any spare in a loose loop on the right, beside the pointed end, and keep it off the screen board's Wi-Fi antenna at the top.",
+   "show": [
+    "radio",
+    "jack"
+   ],
+   "wires": [
+    {
+     "color": [
+      "gray"
+     ],
+     "d": "1.1 mm",
+     "ends": [
+      "attached",
+      "plug"
+     ],
+     "from": [
+      "jack",
+      "25.50 mm",
+      "12.20 mm",
+      "129.70 mm"
+     ],
+     "to": [
+      "radio",
+      "20.50 mm",
+      "12.50 mm",
+      "99.00 mm"
+     ],
+     "via": [
+      [
+       "25.5 mm",
+       "12.4 mm",
+       "127 mm"
+      ],
+      [
+       "26.4 mm",
+       "14.4 mm",
+       "119 mm"
+      ],
+      [
+       "23.80 mm",
+       "13.90 mm",
+       "109.00 mm"
+      ],
+      [
+       "20.80 mm",
+       "11.90 mm",
+       "104.40 mm"
+      ],
+      [
+       "20.50 mm",
+       "11.40 mm",
+       "100.20 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Check polarity, then connect power",
+   "note": "Do checks 11 to 14 on sheet 3 of the wiring drawing first, because sellers wire battery plugs both ways round. Red probe on the contact that will meet +: the meter must show +3.0 to +4.2 V, with no minus sign. Bring the battery's plug forward through the opening low on the left of the tray, and join it in the pocket below the boards. Tape the joint down. Then hold the board's POWER button and test with the case still open.",
+   "wires": [
+    {
+     "color": [
+      "red",
+      "black"
+     ],
+     "d": "1.4 mm",
+     "ends": [
+      "attached",
+      "plug"
+     ],
+     "from": [
+      "battery",
+      "-20.00 mm",
+      "28.20 mm",
+      "12.40 mm"
+     ],
+     "to": [
+      "-4.00 mm",
+      "15.60 mm",
+      "28.00 mm"
+     ],
+     "via": [
+      [
+       "-20.00 mm",
+       "27.20 mm",
+       "8.40 mm"
+      ],
+      [
+       "-20.40 mm",
+       "18.00 mm",
+       "8.60 mm"
+      ],
+      [
+       "-20.00 mm",
+       "15.60 mm",
+       "14.00 mm"
+      ],
+      [
+       "-14.00 mm",
+       "15.60 mm",
+       "24.00 mm"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Set the divider on the screen board",
+   "note": "It's meant to keep solder points away from the wires and boards behind it, so never leave it out. All wires cross through its openings. The two big ones at the right are for the Heltec's small screen and its USB socket. Now each side button should click, and neither should be held down.",
+   "moves": [
+    {
+     "add": "divider",
+     "on": "board",
+     "from": "+y"
+    }
+   ]
+  },
+  {
+   "title": "Close the case",
+   "note": "Fold it shut like a book, and go straight for the last 20 mm. The GPS board's gold socket drops into the round opening at the top. Look in from that edge, and guide the switch cover into its own slot at the side. Keep wires off the corner posts and the rim, and tuck the spare into the pocket below the boards. It should close under light finger pressure. If it doesn't, open it and look, don't force it.",
+   "moves": [
+    {
+     "add": "back",
+     "on": "front",
+     "from": "+y"
+    }
+   ]
+  },
+  {
+   "title": "Fit the four screws",
+   "note": "M3 x {screw.length / 1 mm:0} only, from the front. A shorter one from the set would hold too few threads. Stop at snug, which is about finger tight on the short end of the key. The heads should sit just below the face.",
+   "moves": [
+    {
+     "add": "screws",
+     "on": "front",
+     "from": "-y",
+     "by": "screw"
+    }
+   ]
+  },
+  {
+   "title": "Screw on both antennas",
+   "note": "The thick one is the GPS antenna. Lower it into the round opening on the left and turn it by hand until it's snug on the GPS board's own socket. Never use a tool on it: the board holds the socket. The thin one is the mesh antenna, on the right. Never swap them: the mesh radio must never send without its own antenna. Take the GPS antenna off before you open the case. Charge only through the open USB socket. A full charge can take more than two days. Watch the first one, and stop if the case gets hot or bulges.",
+   "moves": [
+    {
+     "add": "antenna",
+     "on": "jack",
+     "from": "+z",
+     "by": "screw"
+    },
+    {
+     "add": "gps_antenna",
+     "on": "gps",
+     "from": "+z",
+     "by": "screw"
+    }
+   ]
+  },
+  {
+   "title": "Turn it on and set the compass",
+   "note": "Hold Power until the screen lights. Then run the compass calibration, away from cars, magnets and steel tables. To load new firmware, hold Action while you plug in USB. If it ever freezes, open the case and press the board's RESET button. The GPS antenna works best with a clear view of the sky, so keep your hand off it.",
+   "moves": [
+    {
+     "add": [
+      "screen_map",
+      "screen_roads",
+      "screen_route",
+      "screen_panels",
+      "screen_banner",
+      "screen_text",
+      "screen_accent"
+     ],
+     "on": "board",
+     "from": "-y"
+    }
+   ]
+  }
+ ]
+}
