@@ -183,8 +183,8 @@ inline void App::drawHome(Gfx &g) {
     wide("Software", up.running() ? "Updating" : "Update available", [this] { open(S_UPDATE); });
   }
   struct Tile { const char *name; int icon; Screen to; };
-  static const Tile TILES[] = {{"Calculator", 12, CALC}, {"Scanner", 13, SCAN}, {"GPS", 28, GPS}, {"Settings", 14, SETTINGS}};
-  constexpr int COUNT = sizeof(TILES) / sizeof(TILES[0]), ACROSS = 2, WIDE = (456 - 8 * (ACROSS - 1)) / ACROSS;
+  static const Tile TILES[] = {{"Calculator", 12, CALC}, {"Scanner", 13, SCAN}, {"GPS", 28, GPS}, {"Share location", 24, S_SHARE}, {"Settings", 14, SETTINGS}};
+  constexpr int COUNT = sizeof(TILES) / sizeof(TILES[0]), ACROSS = 3, WIDE = (456 - 8 * (ACROSS - 1)) / ACROSS;
   const int rows = (COUNT + ACROSS - 1) / ACROSS;
   const int h = std::min(124, (bar_ - 6 - y - 8 * (rows - 1)) / rows), top = bar_ - 8 - rows * h - 8 * (rows - 1);
   for (int i = 0; i < COUNT; i++) {

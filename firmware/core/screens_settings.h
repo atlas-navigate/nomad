@@ -5,6 +5,8 @@ inline void App::drawSettings(Gfx &g) {
   page(g, "Settings");
   auto item = [&](int icon, const char *name, const std::string &value, Screen to) { row(g, name, value, [this, to] { to == S_WIFI ? openWifi() : open(to); }, {TXT, "", false, DIM, icon}); };
   heading(g, "You and others");
+  const int friends_ = friends.sharing();
+  item(24, "Share my location", friends_ ? std::to_string(friends_) + (friends_ > 1 ? " friends" : " friend") : "", S_SHARE);
   item(1, "Mesh radio", radio && radio->powerBad() ? "Power needs fixing" : st.radioOk ? "On" : "Off", S_RADIO);
   item(2, "ATAK", takState(), S_TAK);
   heading(g, "Connections");

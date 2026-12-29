@@ -483,4 +483,88 @@ for i in range(400):
 ok(not r.problems and saves > 30, f'400 random edits and {saves} saves: no locked setting changed, no power above 22')
 for p in r.problems[:5]:
     print('      ', p)
+
+# ---- sharing the position with one friend: every message as Meshtastic's own library reads it
+FRIEND, NOW = 0x22222222, 1800000000
+r, n = fresh()
+key = bytes(range(100, 132))
+r.send(node_info=mesh_pb2.NodeInfo(num=FRIEND, user=mesh_pb2.User(id='!22222222', long_name='Sam', short_name='SAM', public_key=key)))
+n.run(200)
+sent = []
+receive = r.receive
+
+
+def listen(data):
+    b = data
+    while len(b) >= 4:
+        k = struct.unpack('>H', b[2:4])[0]
+        t = mesh_pb2.ToRadio.FromString(b[4:4 + k])
+        if t.HasField('packet') and t.packet.decoded.portnum == 257:
+            sent.append(t.packet)
+        b = b[4 + k:]
+    receive(data)
+
+
+r.receive = listen
+
+
+def answer(packet, error=0, sender=FRIEND):
+    m = mesh_pb2.MeshPacket(id=random.getrandbits(31), to=ME)
+    setattr(m, 'from', sender)
+    m.decoded.portnum, m.decoded.payload, m.decoded.request_id = 5, mesh_pb2.Routing(error_reason=error).SerializeToString(), packet.id
+    r.send(packet=m)
+
+
+ok('key yet' in n.cmd(f'friend {0x33333333} 4294967295') and not n.cmd(f'friend {FRIEND} {NOW + 3600}'), 'a friend needs a known key')
+n.cmd(f'gps {NOW} 38.897700 -77.036500')
+p = sent[-1] if sent else mesh_pb2.MeshPacket()
+ok(len(sent) == 1 and p.to == FRIEND and p.pki_encrypted and p.public_key == key and p.want_ack and p.channel == 0, 'one message, marked to be locked with the friend\'s key')
+
+
+def fields(b):
+    """a message without a definition file: {number: value}"""
+    out, i = {}, 0
+    while i < len(b):
+        tag, i = b[i], i + 1
+        if tag & 7 == 0:
+            v = s = 0
+            while True:
+                v |= (b[i] & 127) << s
+                s += 7
+                i += 1
+                if b[i - 1] < 128:
+                    break
+        elif tag & 7 == 5:
+            v, i = struct.unpack('<I', b[i:i + 4])[0], i + 4
+        else:
+            v, i = b[i + 1:i + 1 + b[i]], i + 1 + b[i]
+        out[tag >> 3] = v
+    return out
+
+
+m = fields(p.decoded.payload)
+at = mesh_pb2.Position.FromString(m.get(2, b''))
+ok(m[1] == 1 and abs(at.latitude_i - 388977000) < 2 and abs(at.longitude_i + 770365000) < 2 and at.time == NOW and m[3] == NOW + 3600, 'it holds a Meshtastic position and when it ends')
+answer(p, sender=ME)
+n.run(200)
+mine = n.cmd('pins')
+answer(p)
+n.run(200)
+ok(f'friend {FRIEND} 0 0 0' in mine and f'friend {FRIEND} 0 1 0' in n.cmd('pins'), 'my own radio\'s answer doesn\'t count as arrived, the friend\'s does')
+answer(p, error=mesh_pb2.Routing.Error.Value('PKI_FAILED'), sender=ME)
+n.run(200)
+ok(f'friend {FRIEND} 34' in n.cmd('pins') and mesh_pb2.Routing.Error.Value('PKI_UNKNOWN_PUBKEY') == 35 and mesh_pb2.Routing.Error.Value('PKI_SEND_FAIL_PUBLIC_KEY') == 39, 'the reasons for a refusal have the numbers NOMAD knows')
+
+# the same message, coming in
+for locked, bridge in ((False, False), (True, True), (True, False)):
+    q = mesh_pb2.MeshPacket(id=random.getrandbits(31), to=ME, pki_encrypted=locked, via_mqtt=bridge, public_key=key if locked else b'')
+    setattr(q, 'from', FRIEND)
+    q.decoded.portnum, q.decoded.payload = 257, p.decoded.payload
+    r.send(packet=q)
+    n.run(200)
+    ok(n.cmd('pins').startswith(f'{FRIEND} 38.897700 -77.036500 {NOW + 3600}') == (locked and not bridge), f'coming in {"locked" if locked else "open"}{", from an internet bridge" if bridge else ""}: {"accepted" if locked and not bridge else "refused"}')
+n.cmd(f'nofriend {FRIEND}')
+n.cmd(f'gps {NOW + 60} 38.897700 -77.036500')
+ok(fields(sent[-1].decoded.payload) == {1: 2, 4: NOW + 60} and sent[-1].pki_encrypted, 'stopping holds no position')
+ok(max(len(x.decoded.payload) for x in sent) < 60, 'the messages are short')
 sys.exit(bad != 0)

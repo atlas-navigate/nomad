@@ -58,6 +58,39 @@ int main(int argc, char **argv) {
     a.tap(430, 800 - 30);
     ok(mesh.msgs.back().text == "Answer" && mesh.msgs.back().channel == 1 && mesh.msgs.back().to == BROADCAST, "the answer goes to channel 2");
 
+    // Sharing: everything stops with one button, and a group is private and exact.
+    mesh.nodes.push_back({});
+    mesh.nodes.back().num = 0x77;
+    mesh.nodes.back().key = std::string(32, 'k');
+    a.friends.start(0x77, FOR_EVER);
+    a.tak.me.share = true;
+    auto shown = [&] {
+      int n = 0;
+      for (int c = 0; c < 8; c++) {
+        n += a.radio->channelRole(c) != ROLE_OFF && a.radio->precision(c);
+      }
+      return n;
+    };
+    const int before = shown();
+    a.radio->power(false, a.ms);
+    a.st.radioOk = false;
+    a.screen = App::S_SHARE;
+    a.stopSharing();
+    ok(before == 2 && shown() == 2 && a.screen == App::S_SHARE && p.toastText().find("Turn on the mesh radio") == 0, "with the radio off it says that the channels are left");
+    a.st.radioOk = true;
+    a.radio->power(true, a.ms);
+    p.readOut(22);
+    a.makeGroup();
+    const int group = a.friendsGroup();
+    ok(group > 0 && a.radio->precision(group) == 32 && a.radio->value(SLOT_CHANNEL + group, CH_FIELDS[CH_KEY]).s.size() == 32 && a.radio->channelRole(group) == ROLE_SECONDARY, "a Friends group: a random key of 256 bits, and the exact position");
+    a.radio->power(false, a.ms);
+    a.radio->power(true, a.ms);
+    p.readOut(22);
+    a.friends.start(0x77, FOR_EVER);
+    a.tak.me.share = true;
+    a.stopSharing();
+    ok(!shown() && !a.friends.sharing() && !a.tak.me.share && a.screen == App::S_SAVE, "stop sharing with everyone: friends, channels and ATAK");
+
     // Random taps, drags and typing, while the radio goes off, comes back and reads out again.
     int seen[64] = {}, kinds = 0;
     for (int i = 0; i < 60000; i++) {

@@ -245,6 +245,7 @@ inline void App::drawPeople(Gfx &g) {
       takTag(g, end + 10, y + 17);
       about += (about.empty() ? "" : "  /  ") + (p->role.empty() ? std::string("ATAK") : p->role);
     } else {
+      about = n->sharedUntil ? "Shares with you, " + ago(n->sharedAt) : about;
       about += n->hops > 0 ? "  /  " + std::to_string(n->hops) + " hop" + (n->hops > 1 ? "s" : "") : "  /  direct";
     }
     int battery = p ? p->battery : n->battery;

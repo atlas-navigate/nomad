@@ -361,6 +361,9 @@ void setup() {
   meshc.rnd = [] { return esp_random(); }; meshc.onMessage = [](const MeshMsg &m) { if (m.state == MeshMsg::IN && !(m.to == BROADCAST && meshc.channelMuted[m.channel & 7])) wake(); app->dirty = true; }; meshc.onPrivate = [](uint32_t from, const std::string &d) { std::lock_guard<std::mutex> g(linkLock); inMesh.push_back({from, d}); }; loadMessages();
   radioCfg = app->radio = new RadioConfig(meshc);
   radioCfg->onKnown = saveRadio;
+  app->friends.load(prefs.getString("friends", "").c_str());
+  app->friends.onChange = [] { prefs.putString("friends", app->friends.dump().c_str()); };
+  app->friends.say = [](const std::string &s) { app->toast(s.c_str()); };
   loadRadio();
   wifi = app->wifi = new WifiManager(wifiHal());
   wifi->load(prefs.getString("wifi", "").c_str());
@@ -448,6 +451,11 @@ void loop() {
   { std::lock_guard<std::mutex> g(linkLock); if (linkNews) { linkNews = false; Status &a = app->st, &f = fromLink; app->dirty |= a.atlas != f.atlas || a.atlasWifi != f.atlasWifi; a.atlas = f.atlas; a.atlasName = f.atlasName; a.atlasHost = f.atlasHost; a.atlasWifi = f.atlasWifi; a.pairCode = f.pairCode; if (!linkToast.empty()) app->toast(linkToast.c_str()), linkToast.clear(); } }
   { std::vector<ToMesh> o; { std::lock_guard<std::mutex> g(linkLock); o.swap(outMesh); } for (auto &m : o) meshc.sendPrivate(m.d, m.to); }
   if (!meshc.synced && ms - sync > 4000) { sync = ms; meshc.connect(); } if (meshc.synced && ms - beat > 240000) { beat = ms; meshc.heartbeat(); } app->st.radioOk = meshc.synced; if (nmea.fix.valid && ms - pos > 60000) { pos = ms; meshc.sharePosition(nmea.fix.lat, nmea.fix.lon, 0, nmea.fix.utc); }
+  app->friends.tick(ms, app->now, nmea.fix.valid, nmea.fix.lat, nmea.fix.lon, meshc.synced);
+  if (app->friends.news) {
+    app->friends.news = false;
+    app->dirty = true;
+  }
   {                                                     // the battery: many readings, averaged over five seconds
     static uint32_t read = 0, kept = 0;
     static float sum = 0;

@@ -81,6 +81,7 @@ struct Pages {                                          // a friend of App, so i
     o.s(RADIO_SECTIONS[slot].num, body);
     tell(frame(RADIO_SECTIONS[slot].kind == RS_CONFIG ? 5 : 9, o.b));
   }
+  std::string toastText() const { return a.toast_; }
   void readOut(int power) {
     PbOut meta;
     meta.s(1, "2.7.26.54e0d8d");
@@ -646,6 +647,46 @@ struct Pages {                                          // a friend of App, so i
     all("position_extras");
     go(App::S_WORDS);
     all("words");
+    {                                                   // sharing with friends, in every state
+      const std::vector<MeshNode> were = a.mesh.nodes;
+      std::vector<uint32_t> who;
+      for (uint32_t i = 0; a.mesh.nodes.size() < 4; i++) {
+        MeshNode x;
+        x.num = 900 + i;
+        x.longName = "Hiker";
+        x.heard = a.now;
+        a.mesh.nodes.push_back(x);
+      }
+      for (auto &x : a.mesh.nodes) {
+        if (x.num != a.mesh.me) {
+          who.push_back(x.num);
+        }
+      }
+      for (size_t i = 0; i + 1 < who.size(); i++) {     // the last one has no key
+        a.mesh.node(who[i])->key = std::string(32, char('a' + i));
+      }
+      go(App::S_SHARE);
+      all("share_nobody");
+      a.friends.start(who[0], FOR_EVER);
+      a.friends.start(who[1], a.now + 2700);
+      a.friends.list[0].arrived = a.friends.list[0].seen = a.now - 240;
+      a.friends.list[1].error = 5;
+      MeshNode &sam = *a.mesh.node(who[0]);
+      sam.sharedUntil = FOR_EVER;
+      sam.sharedAt = a.now - 300;
+      go(App::S_SHARE);
+      all("share");
+      go(App::S_FRIEND);
+      all("share_friend");
+      a.pickUntil(who[1]);
+      all("share_until");
+      go(App::PEOPLE);
+      shot("people_sharing");
+      go(App::MAP);
+      shot("map_friend");
+      a.friends.list.clear();
+      a.mesh.nodes = were;
+    }
     const int device = radioSection("device", RS_CONFIG), pos = radioSection("position", RS_CONFIG);
     go(App::S_RADIO);
     a.editField(device, *radioField(device, "role"));

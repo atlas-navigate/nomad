@@ -1,6 +1,7 @@
 // Runs the phone's RadioConfig for test_radio.py. One command a line on stdin; answers end with a line that starts with "=".
 #include <iostream>
 #include <sstream>
+#include "../firmware/core/friends.h"
 #include "../firmware/core/radio_config.h"
 using namespace nomad;
 
@@ -53,6 +54,7 @@ int main() {
   mesh.rnd = [&] { return r = r * 1103515245 + 12345; };
   mesh.write = [](const uint8_t *d, size_t n) { std::cout << "tx " << hex(std::string((const char *)d, n)) << "\n"; };
   RadioConfig c(mesh);
+  Friends friends(mesh);
   std::string line, what, a, b, v;
   while (std::getline(std::cin, line)) {
     std::istringstream in(line);
@@ -70,6 +72,24 @@ int main() {
         mesh.connect();
       }
       c.tick(now);
+    } else if (what == "friend") {
+      put(friends.start(atoll(a.c_str()), atoll(b.c_str())));
+    } else if (what == "nofriend") {
+      friends.stop(atoll(a.c_str()));
+    } else if (what == "gps") {                         // seconds since 1970, lat, lon
+      static uint32_t t = 0;
+      friends.tick(t += 6000, atoll(a.c_str()), true, atof(b.c_str()), atof(v.c_str()), true);
+    } else if (what == "pins") {
+      for (auto &n : mesh.nodes) {
+        if (n.sharedUntil) {
+          char t[80];
+          snprintf(t, 80, "%u %.6f %.6f %u ", unsigned(n.num), n.lat, n.lon, unsigned(n.sharedUntil));
+          say += t;
+        }
+      }
+      for (auto &f : friends.list) {
+        say += "friend " + std::to_string(f.num) + " " + std::to_string(f.error) + " " + std::to_string(f.arrived > 0) + " " + std::to_string(f.seen > 0) + " ";
+      }
     } else if (what == "power") {
       c.power(a == "1", now);
       if (a == "1") {

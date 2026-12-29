@@ -11,6 +11,7 @@
 #include "guide.h"
 #include "look.h"
 #include "mesh_client.h"
+#include "friends.h"
 #include "places.h"
 #include "plain_words.h"
 #include "radio_config.h"
@@ -39,7 +40,7 @@ class App {
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, S_SHARE, S_FRIEND, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
@@ -95,6 +96,10 @@ class App {
   uint32_t chatWith = BROADCAST; int chatChannel = 0; std::string draft, query;
   bool chatTak = false;                                 // chatWith is somebody on ATAK, not on the mesh radio
   void openChat(bool isTak, uint32_t who, int channel = 0);
+  Friends friends{mesh};                                // who gets this NOMAD's position, one by one
+  int friendsGroup() const;
+  void makeGroup();
+  void stopSharing();
 
  private:
   friend struct Pages;                                  // the simulator, which takes a picture of every page
@@ -200,7 +205,7 @@ class App {
   bool drawMap(Gfx &g) {
     View v = scene(); v.r = {0, 0, g.W, g.H}; const Theme &T = night ? NIGHT : DAY; bool done = map.draw(g, v, T, nav.active ? &nav.line : nullptr, !night);
     drawPlacesOnMap(g, v);                              // under the people
-    for (auto &n : mesh.nodes) if (n.hasPos && n.num != mesh.me) { V2 p = TileMap::project(v, n.lat, n.lon); if (p.x < -20 || p.y < 30 || p.x > g.W + 20 || p.y > bar_) continue; std::string s = n.shortName.empty() ? "?" : n.shortName; int w = Gfx::width(F13, s.c_str()) + 18; g.circle(p.x, p.y, 6, GREEN); g.round(int(p.x - w / 2), int(p.y - 35), w, 24, 12, GREEN); g.textC(p.x, p.y - 33, s.c_str(), F13, BG); uint32_t id = n.num; hit({int(p.x) - 30, int(p.y) - 40, 60, 56}, [this, id] { openChat(false, id); }); }
+    for (auto &n : mesh.nodes) if (n.hasPos && n.num != mesh.me) { V2 p = TileMap::project(v, n.lat, n.lon); if (p.x < -20 || p.y < 30 || p.x > g.W + 20 || p.y > bar_) continue; std::string s = n.shortName.empty() ? "?" : n.shortName; const Color c = n.sharedUntil ? ACCENT : GREEN; int w = Gfx::width(F13, s.c_str()) + 18; g.circle(p.x, p.y, 6, c); g.round(int(p.x - w / 2), int(p.y - 35), w, 24, 12, c); g.textC(p.x, p.y - 33, s.c_str(), F13, INK); uint32_t id = n.num; hit({int(p.x) - 30, int(p.y) - 40, 60, 56}, [this, id] { openChat(false, id); }); }
     drawTakOnMap(g, v);
     if (nav.active) { V2 e = TileMap::project(v, nav.dest.lat * 1e-6, nav.dest.lon * 1e-6); g.circle(e.x, e.y, 13, 0xFFFFFF); g.circle(e.x, e.y, 9, RED); } if (fix.valid) { bool road = onRoad(); Point h = road && follow ? nav.here() : pt(fix); V2 at = TileMap::project(v, h.lat * 1e-6, h.lon * 1e-6); if (!road && fix.accM > 0) { V2 n = TileMap::project(v, h.lat * 1e-6 + fix.accM / 111320, h.lon * 1e-6); float r = hypotf(n.x - at.x, n.y - at.y); if (r > 30 && r < 400) g.circle(at.x, at.y, r, BLUE, 5); } puck(g, at, road ? nav.headingHere() : shown_ >= 0 ? shown_ : fix.course, v.rot); }
     int right = g.W - 42, by = nav.active ? bar_ - 138 : cardTop() - 50; button(g, right, by, 6, [this] { follow = true; view.zoom = nav.active ? 16 : 14; }, !follow); button(g, right, by - 68, 8, [this] { pinch(-1); }); button(g, right, by - 130, 7, [this] { pinch(1); });
@@ -535,6 +540,13 @@ class App {
   void pickTime(int slot, const RadioField &f);
   void typeField(int slot, const RadioField &f);
   void drawFlags(Gfx &g);
+  uint32_t midnight() const;
+  std::string untilText(uint32_t until);
+  std::string agoText(uint32_t t) { const std::string s = ago(t); return s == "now" ? "just now" : s + " ago"; }
+  std::string friendState(const Friend &f);
+  void pickUntil(uint32_t num);
+  void drawShare(Gfx &g);
+  void drawFriend(Gfx &g);
   void drawWords(Gfx &g);
   bool rawNames_ = false;                               // also show Meshtastic's own names
   static const PlainField *words(int slot, const RadioField &f) { return plainField(slot == SLOT_OWNER ? "owner" : slot >= SLOT_CHANNEL ? "channel" : RADIO_SECTIONS[slot].name, f.name); }
@@ -559,5 +571,6 @@ class App {
 #include "screens_scanner.h"
 #include "screens_view.h"
 #include "screens_gps.h"
+#include "screens_share.h"
 #include "screens_settings.h"
 #include "screens_radio.h"
