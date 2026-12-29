@@ -15,7 +15,33 @@ inline std::vector<uint8_t> ubxSet(std::initializer_list<std::pair<uint32_t, uin
 }
 // The second GPS band (L5) is still marked "not yet operational" by the satellites. This tells the receiver to trust it whenever the same satellite's first band is healthy.
 inline std::vector<uint8_t> gpsUseL5(bool on) { return ubxSet({{0x10320001, on}}); }
-inline std::vector<uint8_t> gpsMessages() { return ubxSet({{0x209100bb, 1}, {0x209100ac, 1}, {0x209100d4, 1}, {0x209100ca, 0}, {0x209100c0, 0}, {0x209100c5, 0}, {0x209100b1, 0}, {0x20110021, 0}}); }   // GGA, RMC and GST (accuracy) on; the rest off; "portable" motion model, for both car and foot
+// How the person moves. The receiver uses it to tell a real movement from noise. 0 is right for both car and foot.
+struct GpsMove { uint8_t value; const char *name, *about; };
+constexpr GpsMove GPS_MOVES[] = {{0, "Any way", "Right for most people."}, {3, "Walking", "Smoother when you are slow. Wrong in a car."}, {4, "By car", "Expects no jumps up or down."}, {5, "By boat", "Expects you to be at the height of the sea."}, {6, "By aircraft", "Allows climbing and fast turns."}, {2, "Standing still", "For a NOMAD that stays in one place."}};
+// Which satellites to use. The United States' own (GPS) always stay on, because the receiver needs one complete system and NOMAD's second signal is theirs.
+struct GpsSystem { uint32_t key; const char *name, *about; };
+constexpr GpsSystem GPS_SYSTEMS[] = {{0x10310021, "Europe (Galileo)", "Worldwide."}, {0x10310022, "China (BeiDou)", "Worldwide."}, {0x10310024, "Japan (QZSS)", "Only in and around Japan and Australia."}, {0x10310026, "India (NavIC)", "Only in and around India."}, {0x10310020, "Corrections (SBAS)", "Satellites that send corrections, for more exact positions."}};
+constexpr uint8_t GPS_USUAL = 1 | 2 | 16;                 // one bit for each of GPS_SYSTEMS, as the receiver leaves the factory
+inline std::vector<uint8_t> gpsSystems(uint8_t on) { return ubxSet({{0x1031001f, 1}, {GPS_SYSTEMS[0].key, on & 1}, {GPS_SYSTEMS[1].key, on >> 1 & 1}, {GPS_SYSTEMS[2].key, on >> 2 & 1}, {GPS_SYSTEMS[3].key, on >> 3 & 1}, {GPS_SYSTEMS[4].key, on >> 4 & 1}}); }
+// A change of systems restarts the receiver's search, so it is sent only when it differs from what the receiver has.
+struct GpsSystemsSetup {
+  uint8_t has = GPS_USUAL;
+  uint32_t at = 0;
+  bool due(uint8_t want, uint32_t ms) {                   // ask when the receiver is known to listen. True: send gpsSystems(want) now
+    if (want == has || (at && ms - at < 1000)) {          // after a change the receiver doesn't listen for half a second
+      return false;
+    }
+    has = want;
+    at = ms ? ms : 1;
+    return true;
+  }
+  void restarted(uint32_t ms) {                           // it may have lost everything. Not believed right after a change, which makes it silent for a moment too
+    if (!at || ms - at > 600000) {
+      has = GPS_USUAL;
+    }
+  }
+};
+inline std::vector<uint8_t> gpsMessages(uint8_t move = 0) { return ubxSet({{0x209100bb, 1}, {0x209100ac, 1}, {0x209100d4, 1}, {0x209100ca, 0}, {0x209100c0, 0}, {0x209100c5, 0}, {0x209100b1, 0}, {0x20110021, move}}); }   // GGA, RMC and GST (accuracy) on; the rest off; how the person moves
 // The GPS antenna's own amplifier gives 28 dB. The receiver takes up to 25 dB as it leaves the factory, and up to 35 dB in its low-gain mode.
 // That mode only starts with a hardware reset, so it has to be in the receiver's flash. NOMAD reads it at every start, and writes it only when it is still at the factory setting.
 // Source: NEO-F10N integration manual UBXDOC-963802114-12193, sections 2.1.2 and 4.2.1.

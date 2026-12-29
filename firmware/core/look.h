@@ -86,9 +86,9 @@ class Backdrop {
     static const float AT[4] = {0, .34f, .56f, .74f};   // where the sky's colors sit
     std::vector<float> top(4 * W);                      // the ridge of each hill, for every column
     for (int k = 0; k < 4; k++) {
-      static const float BASE[4] = {560, 612, 672, 738}, HIGH[4] = {20, 26, 24, 18}, LONG[4] = {210, 170, 240, 190}, FROM[4] = {.4f, 2.1f, 4.0f, 1.2f};
+      static const float base[4] = {560, 612, 672, 738}, tall[4] = {20, 26, 24, 18}, wide[4] = {210, 170, 240, 190}, from[4] = {.4f, 2.1f, 4.0f, 1.2f};
       for (int x = 0; x < W; x++) {
-        top[k * W + x] = BASE[k] + HIGH[k] * sinf(x / LONG[k] + FROM[k]) + HIGH[k] * .45f * sinf(x / (LONG[k] * .43f) + FROM[k] * 2);
+        top[k * W + x] = base[k] + tall[k] * sinf(x / wide[k] + from[k]) + tall[k] * .45f * sinf(x / (wide[k] * .43f) + from[k] * 2);
       }
     }
     for (int y = 0; y < H; y++) {

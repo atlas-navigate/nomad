@@ -12,10 +12,12 @@
 #include "look.h"
 #include "mesh_client.h"
 #include "places.h"
+#include "plain_words.h"
 #include "radio_config.h"
 #include "scanner.h"
 #include "tak.h"
 #include "tilemap.h"
+#include "ublox.h"
 #include "update.h"
 #include "wifi_manager.h"
 namespace nomad {
@@ -30,13 +32,14 @@ struct Choices {
   bool openAtlas = true;                                // show ATLAS as soon as it is connected
   bool atlasTold = false;                               // the person has read whose radio ATLAS's page uses
   uint8_t look = 0, accent = 0;                         // LOOKS and ACCENTS in look.h
+  uint8_t gpsSystems = GPS_USUAL, gpsMove = 0;          // in ublox.h
 };
 class App {
  public:
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
@@ -336,17 +339,15 @@ class App {
     }
   }
   std::string ago(uint32_t t) { int s = now > t ? now - t : 0; char b[24]; if (!t) return ""; if (s < 60) return "now"; if (s < 3600) snprintf(b, 24, "%d min", s / 60); else if (s < 86400) snprintf(b, 24, "%d h", s / 3600); else snprintf(b, 24, "%d d", s / 86400); return b; }
-  // GPS and compass: opened by tapping the accuracy at the top of the map.
-  void drawGps(Gfx &g) {
-    header(g, "GPS and compass", true); int y = 104; char b[80], q[16]; auto row = [&](const char *k, const char *v, Color c) { g.round(12, y, g.W - 24, 62, 16, CARD); g.text(30, y + 20, k, F16, DIM); g.text(g.W - 32 - Gfx::width(F16, v), y + 20, v, F16, c); y += 70; };
-    if (!fix.valid) row("Position", "Searching. Go outside.", ORANGE); else if (fix.accM > 0) { feet(fix.accM, q, 16); snprintf(b, 80, "within %s", q); row("Position, 95% of the time", b, GREEN); } else row("Position", "Fixed", GREEN); snprintf(b, 80, "%d", fix.sats); row("Satellites", b, TXT);
-    row("Second GPS band (L5)", useL5 ? "On" : "Off", useL5 ? GREEN : DIM); hit({12, y - 70, g.W - 24, 62}, [this] { useL5 = !useL5; if (onL5) onL5(useL5); });
-    float d = compass.heading(fix.lat, fix.lon); static const char *N[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}; if (d >= 0) snprintf(b, 80, "%d %s", int(d + .5f) % 360, N[int((d + 22.5f) / 45) & 7]); else snprintf(b, 80, "%s", compass.step != Compass::OFF ? "Setting up" : compass.why ? compass.why : ""); row("Compass", b, d >= 0 ? GREEN : ORANGE); y += 14;
-    static const char *A[] = {"", "Hold the phone upright, screen", "Now lay it flat on its back.", "Turn it slowly every way, like"}, *B[] = {"", "facing you. Keep still.", "Keep still.", "rolling a ball. Stay off metal."};
-    if (compass.step) { g.round(12, y, g.W - 24, 150, 20, NAV); snprintf(b, 80, "Step %d of 3", compass.step); g.text(30, y + 16, b, F13, SOFTTXT); g.text(30, y + 42, A[compass.step], F20, TXT); g.text(30, y + 72, B[compass.step], F20, TXT); g.round(30, y + 116, g.W - 60, 12, 6, BG); int w = (g.W - 60) * (compass.step == Compass::TURN ? 10 + compass.progress() * 9 / 10 : 5) / 100; g.round(30, y + 116, std::max(12, w), 12, 6, BLUE); y += 164; button2(g, y, "Cancel", LINE, TXT, [this] { compass.cancel(); }); }
-    else { if (compass.failed) { g.textC(g.W / 2, y, "That didn't work. Try again away from metal.", F16, ORANGE); y += 36; } button2(g, y, compass.ready() ? "Set up the compass again" : "Set up the compass", ACCENT, INK, [this] { compass.begin(); }); }
+  void gpsChanged() {                                   // save it and send it to the receiver
+    if (onSettings) {
+      onSettings();
+    }
+    if (onL5) {
+      onL5(useL5);
+    }
   }
-  void button2(Gfx &g, int y, const char *t, Color bg, Color c, std::function<void()> f) { g.round(12, y, g.W - 24, 58, 29, bg); g.textC(g.W / 2, y + 17, t, F20, c); hit({12, y, g.W - 24, 58}, std::move(f)); }
+  void drawGps(Gfx &g);                                 // in screens_gps.h: opened by tapping the accuracy at the top of the map
   static std::vector<std::string> wrap(const std::string &s, const Font &f, int w) { std::vector<std::string> o; std::string l; size_t i = 0; while (i < s.size()) { size_t j = s.find(' ', i); if (j == std::string::npos) j = s.size(); std::string wd = s.substr(i, j - i), t = l.empty() ? wd : l + " " + wd; if (Gfx::width(f, t.c_str()) > w && !l.empty()) o.push_back(l), l = wd; else l = t; while (Gfx::width(f, l.c_str()) > w) { size_t k = l.size(); while (k > 1 && Gfx::width(f, l.substr(0, k).c_str()) > w) k--; o.push_back(l.substr(0, k)); l = l.substr(k); } i = j + 1; } o.push_back(l); return o; }
   void drawAtlas(Gfx &g) {
     header(g, "Atlas"); bool on = st.atlas == AtlasLink::ONLINE, un = st.atlas == AtlasLink::UNPAIRED, wait = st.atlas == AtlasLink::WAIT_APPROVAL; card(g, 12, 100, g.W - 24, 230, 22); float cx = g.W / 2.f; for (int i = 0; i < 3; i++) g.ring(cx, 172, 20 + i * 16, 3, on ? ACCENT : LINE, 32 - i * 9); g.circle(cx, 172, 10, on ? ACCENT : OFF); g.textC(cx, 236, un ? "Not connected" : wait ? "Allow NOMAD on Atlas" : on ? "Connected" : "Looking for Atlas", F20, TXT); g.textC(cx, 268, un ? "Maps and messages work without it" : wait ? "Check that the code matches" : st.atlasName.c_str(), F16, DIM); if (wait) g.textC(cx, 288, st.pairCode.c_str(), F28, ACCENT); else if (!un) g.textC(cx, 294, st.atlasHost.c_str(), F13, ACCENT); int y = 346; auto row = [&](const char *a, const std::string &b, Color c) { g.text(24, y + 15, a, F16, DIM); g.text(g.W - 24 - Gfx::width(F16, b.c_str()), y + 15, b.c_str(), F16, c); g.rect(24, y + 51, g.W - 48, 1, LINE); y += 52; };
@@ -402,6 +403,7 @@ class App {
     std::vector<std::pair<std::string, int>> items;
     int now = 0;
     std::function<void(int)> done;
+    std::vector<std::string> about = {};                // a line of explanation for each, or empty
   } pick_;
   struct Sure {
     std::string title, text, yes;
@@ -529,9 +531,22 @@ class App {
   void drawSection(Gfx &g);
   void drawSave(Gfx &g);
   void editField(int slot, const RadioField &f);
-  void pickField(int slot, const RadioField &f, const char *title, const char *why);
+  void pickField(int slot, const RadioField &f, const char *title, const std::string &why);
+  void pickTime(int slot, const RadioField &f);
+  void typeField(int slot, const RadioField &f);
+  void drawFlags(Gfx &g);
+  void drawWords(Gfx &g);
+  bool rawNames_ = false;                               // also show Meshtastic's own names
+  static const PlainField *words(int slot, const RadioField &f) { return plainField(slot == SLOT_OWNER ? "owner" : slot >= SLOT_CHANNEL ? "channel" : RADIO_SECTIONS[slot].name, f.name); }
+  static std::string label(int slot, const RadioField &f) {
+    const PlainField *p = words(slot, f);
+    return p ? p->name : f.label;
+  }
+  static std::string duration(uint64_t secs);
+  static std::string sectionName(int i);
   static std::string valueText(int slot, const RadioField &f, const RadioValue &v);
   static std::string plainName(const RadioField &f, const char *choice);
+  static std::string aboutField(int slot, const RadioField &f);
   static std::string sharing(uint32_t bits);
 };
 }  // namespace nomad
@@ -543,5 +558,6 @@ class App {
 #include "screens_calc.h"
 #include "screens_scanner.h"
 #include "screens_view.h"
+#include "screens_gps.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

@@ -639,6 +639,25 @@ struct Pages {                                          // a friend of App, so i
       go(App::S_SECTION);
       all(std::string("advanced_") + RADIO_SECTIONS[i].name);
     }
+    a.rawNames_ = true;
+    all("advanced_names");
+    a.rawNames_ = false;
+    go(App::S_FLAGS);
+    all("position_extras");
+    go(App::S_WORDS);
+    all("words");
+    const int device = radioSection("device", RS_CONFIG), pos = radioSection("position", RS_CONFIG);
+    go(App::S_RADIO);
+    a.editField(device, *radioField(device, "role"));
+    all("pick_job");
+    go(App::S_RADIO);
+    a.editField(pos, *radioField(pos, "broadcast_smart_minimum_interval_secs"));
+    all("pick_time");
+    go(App::GPS);
+    a.set.gpsMove = 4;
+    all("gps_settings");
+    a.set.gpsMove = 0;
+    go(App::S_RADIO);
     a.section_ = lora;
     a.editField(lora, *radioField(lora, "ignore_incoming"));
     shot("advanced_typing");

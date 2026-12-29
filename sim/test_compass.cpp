@@ -28,6 +28,29 @@ int main() {
     std::vector<uint8_t> noise; for (char c : std::string("$GNRMC,1*00\r\n")) noise.push_back(c); noise.push_back(0xB5);
     GainSetup g; feed(g, noise); check(feed(g, answer(0)) == 1 && g.mode == 0, "factory setting: change it"); check(feed(g, answer(0)) == 0, "still factory after that: do not reset again"); check(feed(g, answer(1)) == 0 && g.mode == 1, "low gain read back");
     GainSetup h; check(feed(h, answer(1)) == 0 && feed(h, answer(2)) == 0 && h.mode == 2, "already changed: nothing is written"); GainSetup k; auto bad1 = answer(0); bad1[16] ^= 1; check(feed(k, bad1) == 0 && k.mode == -1, "damaged answer is ignored"); }
+  {                                                     // satellite systems and movement, byte by byte against the interface description
+    auto has = [](const std::vector<uint8_t> &f, uint32_t key, uint8_t v) {
+      for (size_t i = 10; i + 5 <= f.size() - 2; i += 5) {
+        if ((f[i] | f[i + 1] << 8 | f[i + 2] << 16 | uint32_t(f[i + 3]) << 24) == key) {
+          return f[i + 4] == v;
+        }
+      }
+      return false;
+    };
+    bool good = true;
+    for (int on = 0; on < 32; on++) {
+      auto f = gpsSystems(on);
+      good &= f.size() == 10 + 6 * 5 + 2 && has(f, 0x1031001f, 1) && has(f, 0x10310021, on & 1) && has(f, 0x10310022, on >> 1 & 1) && has(f, 0x10310024, on >> 2 & 1) && has(f, 0x10310026, on >> 3 & 1) && has(f, 0x10310020, on >> 4 & 1);
+    }
+    check(good, "every mix of satellite systems keeps GPS on");
+    check(has(gpsMessages(4), 0x20110021, 4) && has(gpsMessages(), 0x20110021, 0), "how you move is sent, and is \"any way\" by itself");
+    GpsSystemsSetup u;
+    bool quiet = !u.due(GPS_USUAL, 5000), once = u.due(3, 6000) && !u.due(3, 6100), wait = !u.due(1, 6500) && u.due(1, 7100);
+    u.restarted(9000);
+    bool noLoop = !u.due(1, 20000);
+    u.restarted(700000);
+    check(quiet && once && wait && noLoop && u.due(1, 700100), "sent once, never twice within a second, and again only when the receiver really restarted");
+  }
   { Nmea n; const char *s = "$GNGST,120000.00,20,,,,0.31,0.42,0.9*"; uint8_t x = 0; for (const char *p = s + 1; *p != '*'; p++) x ^= *p; char b[80]; snprintf(b, 80, "%s%02X\r\n", s, x); for (char *p = b; *p; p++) n.feed(*p); check(fabs(n.fix.accM - 2 * hypot(.31, .42)) < .001, "accuracy read from GST"); }
   int done = 0, runs = 0; double worst = 0, sum = 0, sq = 0; int k = 0, refused = 0; std::uniform_real_distribution<float> U(-1, 1);
   for (int t = 0; t < 200; t++) {

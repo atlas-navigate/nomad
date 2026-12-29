@@ -4,16 +4,21 @@ namespace nomad {
 inline void App::drawSettings(Gfx &g) {
   page(g, "Settings");
   auto item = [&](int icon, const char *name, const std::string &value, Screen to) { row(g, name, value, [this, to] { to == S_WIFI ? openWifi() : open(to); }, {TXT, "", false, DIM, icon}); };
-  item(15, "Wi-Fi", st.wifiUp ? st.wifiName : "Not connected", S_WIFI);
-  item(3, "ATLAS", st.atlas == AtlasLink::ONLINE ? "Connected" : st.atlas == AtlasLink::UNPAIRED ? "Not paired" : "Looking", S_ATLAS);
+  heading(g, "You and others");
   item(1, "Mesh radio", radio && radio->powerBad() ? "Power needs fixing" : st.radioOk ? "On" : "Off", S_RADIO);
   item(2, "ATAK", takState(), S_TAK);
-  item(28, "GPS and compass", "", GPS);
+  heading(g, "Connections");
+  item(15, "Wi-Fi", st.wifiUp ? st.wifiName : "Not connected", S_WIFI);
+  item(3, "ATLAS", st.atlas == AtlasLink::ONLINE ? "Connected" : st.atlas == AtlasLink::UNPAIRED ? "Not paired" : "Looking", S_ATLAS);
+  heading(g, "This NOMAD");
+  item(28, "GPS and compass", fix.valid ? "Found" : "Searching", GPS);
   item(16, "Display", std::to_string(set.brightness) + "%", S_DISPLAY);
   item(17, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, S_TIME);
   item(18, "Battery", batteryText(), S_BATTERY);
-  item(19, "Wi-Fi and Bluetooth chip", olderVersion(st.wifiChip, st.wifiChipNew) ? "Update" : "", S_CHIP);
+  heading(g, "Help and software");
+  item(26, "What do these words mean?", "", S_WORDS);
   item(20, "Software update", up.running() ? "Updating" : up.version.empty() ? "" : "Version " + up.version, S_UPDATE);
+  item(19, "Wi-Fi and Bluetooth chip", olderVersion(st.wifiChip, st.wifiChipNew) ? "Update" : "", S_CHIP);
   item(21, "About NOMAD", "Version " NOMAD_VERSION, S_ABOUT);
   item(22, "Reset", "", S_RESET);
   endPage(g);

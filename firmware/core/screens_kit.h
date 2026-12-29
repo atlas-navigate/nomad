@@ -155,9 +155,13 @@ inline void App::toggle(Gfx &g, const std::string &label, bool on, std::function
 inline void App::note(Gfx &g, const std::string &text, Color c, const Font &f) {
   afterRows();
   y_ += 4;
-  for (auto &l : wrap(text, f, g.W - 48)) {
-    g.text(24, y_, l.c_str(), f, c);
-    y_ += f.line;
+  for (size_t at = 0; at < text.size();) {
+    const size_t end = std::min(text.find('\n', at), text.size());
+    for (auto &l : wrap(text.substr(at, end - at), f, g.W - 48)) {
+      g.text(24, y_, l.c_str(), f, c);
+      y_ += f.line;
+    }
+    at = end + 1;
   }
   y_ += 10;
 }
@@ -250,22 +254,28 @@ inline void App::drawChoose(Gfx &g) {
   if (!pick_.note.empty()) {
     note(g, pick_.note);
   }
-  for (auto &it : pick_.items) {
+  for (size_t i = 0; i < pick_.items.size(); i++) {
+    auto &it = pick_.items[i];
     int v = it.second;
-    if (y_ + 56 > 60 && y_ < pageEnd_) {
-      joinCard(g, 56);
+    const std::vector<std::string> about = i < pick_.about.size() && !pick_.about[i].empty() ? wrap(pick_.about[i], F13, g.W - 100) : std::vector<std::string>();
+    const int h = 56 + int(about.size()) * F13.line;
+    if (y_ + h > 60 && y_ < pageEnd_) {
+      joinCard(g, h);
       g.ring(42, y_ + 28, 9, 2, v == pick_.now ? ACCENT : DIM);
       if (v == pick_.now) {
         g.circle(42, y_ + 28, 5, ACCENT);
       }
       g.textFit(66, y_ + 16, g.W - 100, it.first.c_str(), F16, TXT);
-      pageHit({12, y_, g.W - 24, 56}, [this, v] {
+      for (size_t l = 0; l < about.size(); l++) {
+        g.text(66, y_ + 42 + int(l) * F13.line, about[l].c_str(), F13, DIM);
+      }
+      pageHit({12, y_, g.W - 24, h}, [this, v] {
         auto f = pick_.done;
         back();
         f(v);
       });
     }
-    y_ += 56;
+    y_ += h;
     joined_ = y_;
   }
   endPage(g);
@@ -310,6 +320,8 @@ inline void App::drawMore(Gfx &g) {
     case S_UPDATE: drawUpdate(g); break;
     case S_TAK: drawTak(g); break;
     case S_LOOK: drawLook(g); break;
+    case S_FLAGS: drawFlags(g); break;
+    case S_WORDS: drawWords(g); break;
     case PLACES: drawPlaces(g); break;
     case ENTRY: drawEntry(g); break;
     case CHOOSE: drawChoose(g); break;

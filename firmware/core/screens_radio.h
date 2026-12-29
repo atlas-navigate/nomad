@@ -2,15 +2,31 @@
 #pragma once
 #include "qrcodegen/qrcodegen.c"
 namespace nomad {
-inline std::string App::plainName(const RadioField &f, const char *choice) {             // LONG_FAST -> Long fast
-  std::string s = choice;
-  if (!strcmp(f.name, "region")) {
-    return s;
+inline std::string App::plainName(const RadioField &f, const char *choice) {
+  if (const PlainChoice *p = plainChoice(f.choices, choice)) {
+    return p->name;
   }
+  std::string s = strncmp(choice, "BAUD_", 5) ? choice : choice + 5;                    // the rest are numbers, or words already
   for (size_t i = 1; i < s.size(); i++) {
     s[i] = s[i] == '_' ? ' ' : tolower(s[i]);
   }
   return s;
+}
+inline std::string App::aboutField(int slot, const RadioField &f) {
+  const PlainField *p = words(slot, f);
+  return (p ? std::string(p->about) + "\n" : "") + "Meshtastic calls this \"" + f.label + "\".";
+}
+inline std::string App::duration(uint64_t secs) {
+  if (secs >= 0x7FFFFFFF) {
+    return "Always";
+  }
+  static const struct { int secs; const char *name; } UNITS[] = {{86400, "day"}, {3600, "hour"}, {60, "minute"}, {1, "second"}};
+  for (auto &u : UNITS) {
+    if (secs && secs % u.secs == 0) {
+      return std::to_string(secs / u.secs) + " " + u.name + (secs == uint64_t(u.secs) ? "" : "s");
+    }
+  }
+  return "0 seconds";
 }
 inline std::string App::sharing(uint32_t bits) {
   static const struct { uint32_t bits; const char *name; } STEPS[] = {{0, "Off"}, {10, "Within 15 miles"}, {11, "Within 7 miles"}, {12, "Within 4 miles"}, {13, "Within 2 miles"}, {14, "Within 1 mile"},
@@ -37,6 +53,28 @@ inline std::string App::valueText(int slot, const RadioField &f, const RadioValu
   }
   if (f.many) {
     return v.ss.empty() ? "None" : std::to_string(v.ss.size());
+  }
+  if (const PlainField *p = words(slot, f)) {
+    if (p->zero && !v.n && (f.type == FT_UINT || f.type == FT_INT || (f.type == FT_FLOAT && v.f == 0))) {
+      return p->zero;
+    }
+    const std::string unit = p->unit;
+    if (unit == "time") {
+      return duration(v.n);
+    }
+    if (unit == "place") {
+      return sharing(v.n);
+    }
+    if (unit == "flags") {
+      int n = 0;
+      for (auto &one : POSITION_FLAGS) {
+        n += (v.n & one.bit) != 0;
+      }
+      return n ? std::to_string(n) + (n > 1 ? " things" : " thing") : "Only the place";
+    }
+    if (!unit.empty()) {
+      return std::to_string(int64_t(v.n)) + " " + (v.n == 1 && unit.back() == 's' && unit != "ms" ? unit.substr(0, unit.size() - 1) : unit);
+    }
   }
   switch (f.type) {
     case FT_BOOL: return v.n ? "On" : "Off";
@@ -76,7 +114,7 @@ inline void App::saveBar(Gfx &g) {                      // shown while something
   g.textC(174 + (g.W - 186) / 2, y + 23, "Save to the radio", F16, INK);
   hit({170, y, g.W - 170, 70}, [this] {
     if (radio->changesMesh()) {
-      confirm({"Every radio must match", "Every radio on your mesh, including ATLAS's, needs the same region, modem preset, first channel name and channel keys. "
+      confirm({"Every radio must match", "Every radio on your mesh, including ATLAS's, needs the same region, speed and range, first channel name and channel keys. "
                "A radio that doesn't match can't be reached, and NOMAD can no longer find ATLAS over the mesh. The region must be the country you are in.", "Save anyway", true, [this] { startSave(); }});
     } else {
       startSave();
@@ -141,8 +179,8 @@ inline void App::drawSave(Gfx &g) {
     case RadioConfig::DIFFERENT:
       warning(g, radio->refused ? "The radio refused a part of this." : "The radio has something else than what was asked for.");
       for (auto &d : radio->diffs) {
-        std::string where = d.slot == SLOT_OWNER ? "Names" : d.slot >= SLOT_CHANNEL ? "Channel " + std::to_string(d.slot - SLOT_CHANNEL + 1) : RADIO_SECTIONS[d.slot].label;
-        row(g, where + ": " + d.f->label, "", nullptr, "Asked for: " + valueText(d.slot, *d.f, d.want) + "\nThe radio has: " + valueText(d.slot, *d.f, d.got));
+        std::string where = d.slot == SLOT_OWNER ? "Names" : d.slot >= SLOT_CHANNEL ? "Channel " + std::to_string(d.slot - SLOT_CHANNEL + 1) : sectionName(d.slot);
+        row(g, where + ": " + label(d.slot, *d.f), "", nullptr, "Asked for: " + valueText(d.slot, *d.f, d.want) + "\nThe radio has: " + valueText(d.slot, *d.f, d.got));
       }
       bigButton(g, "Go back to the old values", ACCENT, INK, [this] {
         radio->useOldValues();
@@ -169,12 +207,14 @@ inline void App::drawSave(Gfx &g) {
 }
 
 // ---------------------------------------------------------------- everyday page
-inline void App::pickField(int slot, const RadioField &f, const char *title, const char *why) {
+inline void App::pickField(int slot, const RadioField &f, const char *title, const std::string &why) {
   Pick p{title, why, {}, int(radio->value(slot, f).n), [this, slot, &f](int v) { tell(radio->set(slot, f, RadioValue::num(v))); }};
   for (int i = 0; i < f.choiceCount; i++) {
     bool none = !strcmp(f.choices[i].name, "UNSET");       // without a region the radio stays silent
     if ((!f.choices[i].old && !none) || f.choices[i].value == p.now) {
       p.items.push_back({plainName(f, f.choices[i].name), f.choices[i].value});
+      const PlainChoice *c = plainChoice(f.choices, f.choices[i].name);
+      p.about.push_back(c ? c->about : "");
     }
   }
   choose(p);
@@ -194,7 +234,7 @@ inline void App::drawRadio(Gfx &g) {
   auto show = [&](int s, const RadioField &f) { return valueText(s, f, radio->value(s, f)); };
   auto edit = [&](std::function<void()> f) { return closed ? std::function<void()>() : f; };
   if (radio->powerBad() && !radio->changed(lora, field(lora, "tx_power"))) {
-    warning(g, "Transmit power is set too high for NOMAD's switch, or to automatic. It must be 1 to 22.");
+    warning(g, "The sending strength is too high for NOMAD's switch, or set to automatic. It must be 1 to 22.");
     if (!closed) {
       bigButton(g, "Set to 22", ACCENT, INK, [this, lora] {
         tell(radio->set(lora, *radioField(lora, "tx_power"), RadioValue::num(22)));
@@ -207,20 +247,20 @@ inline void App::drawRadio(Gfx &g) {
   }
   for (int i : {OWNER_LONG, OWNER_SHORT}) {
     const RadioField &f = OWNER_FIELDS[i];
-    row(g, f.label, show(SLOT_OWNER, f), edit([this, &f] { editField(SLOT_OWNER, f); }), i == OWNER_LONG ? "The name others see." : "Up to 4 letters, shown on maps.");
+    row(g, label(SLOT_OWNER, f), show(SLOT_OWNER, f), edit([this, &f] { editField(SLOT_OWNER, f); }), words(SLOT_OWNER, f)->about);
   }
   row(g, "Region", show(lora, field(lora, "region")), edit([this, lora] { pickField(lora, *radioField(lora, "region"), "Region", "Pick the country you are in. The law sets the radio frequencies. Every radio on your mesh must match."); }),
       "Must be the country you are in.");
   row(g, "Speed and range", show(lora, field(lora, "modem_preset")), edit([this, lora] {
         pickField(lora, *radioField(lora, "modem_preset"), "Speed and range", "Long reaches further but is slower. Short is faster but reaches less far. Every radio on your mesh must match.");
-      }), "Meshtastic calls this the modem preset. Every radio must match.");
-  row(g, "Hop limit", show(lora, field(lora, "hop_limit")), edit([this, lora] {
-        Pick p{"Hop limit", "How many times other radios pass your message on. 3 is right for most groups. More fills the air.", {}, int(radio->value(lora, *radioField(lora, "hop_limit")).n), [this, lora](int v) { tell(radio->set(lora, *radioField(lora, "hop_limit"), RadioValue::num(v))); }};
+      }), "Every radio on your mesh must match.");
+  row(g, "Passed on at most", show(lora, field(lora, "hop_limit")), edit([this, lora] {
+        Pick p{"Passed on at most", "How many times other radios pass your message on. Each time is called a hop. 3 is right for most groups. More fills the air.", {}, int(radio->value(lora, *radioField(lora, "hop_limit")).n), [this, lora](int v) { tell(radio->set(lora, *radioField(lora, "hop_limit"), RadioValue::num(v))); }};
         for (int i = 1; i <= 7; i++) {
-          p.items.push_back({std::to_string(i), i});
+          p.items.push_back({std::to_string(i) + (i > 1 ? " times" : " time"), i});
         }
         choose(p);
-      }), "How many times a message is passed on.");
+      }), "How many radios in a row may pass your message on. Meshtastic calls this the hop limit.");
   heading(g, "Channels");
   for (int c = 0; c < 8; c++) {
     if (radio->channelRole(c) == ROLE_OFF) {
@@ -257,7 +297,7 @@ inline void App::drawRadio(Gfx &g) {
     });
   }
   heading(g, "Position");
-  row(g, "How often", std::to_string(radio->value(pos, field(pos, "position_broadcast_secs")).n / 60) + " min", edit([this, pos] {
+  row(g, "How often", show(pos, field(pos, "position_broadcast_secs")), edit([this, pos] {
         Pick p{"How often", "How often your position is sent. This is one setting for all channels. Who gets it, and how exact, is set on each channel's page.", {{"Every 5 minutes", 300}, {"Every 15 minutes", 900}, {"Every 30 minutes", 1800}, {"Every hour", 3600}, {"Every 3 hours", 10800}, {"Every 12 hours", 43200}},
                int(radio->value(pos, *radioField(pos, "position_broadcast_secs")).n), [this, pos](int v) { tell(radio->set(pos, *radioField(pos, "position_broadcast_secs"), RadioValue::num(v))); }};
         choose(p);
@@ -267,19 +307,20 @@ inline void App::drawRadio(Gfx &g) {
            tell(radio->set(pos, f, RadioValue::num(!radio->value(pos, f).n)));
          }));
   heading(g, "Power");
-  row(g, "Transmit power", show(lora, field(lora, "tx_power")) + " dBm", edit([this, lora] {
-        Pick p{"Transmit power", "22 is the most NOMAD's switch can carry. Less saves battery but reaches less far.", {}, radio->txPower(), [this, lora](int v) { tell(radio->set(lora, *radioField(lora, "tx_power"), RadioValue::num(v))); }};
+  row(g, "Sending strength", show(lora, field(lora, "tx_power")), edit([this, lora] {
+        Pick p{"Sending strength", "22 is the most NOMAD's switch can carry. Less saves battery but reaches less far.", {}, radio->txPower(), [this, lora](int v) { tell(radio->set(lora, *radioField(lora, "tx_power"), RadioValue::num(v))); }};
         for (int i = 22; i >= 1; i--) {
           p.items.push_back({std::to_string(i) + " dBm", i});
         }
         choose(p);
-      }), "1 to 22. NOMAD's switch can't carry more.");
-  row(g, "Radio's own screen", show(disp, field(disp, "screen_on_secs")) + " s", edit([this, disp] {
+      }), "dBm says how strong the signal is. 22 is the most NOMAD's switch can carry.");
+  row(g, "Radio's own screen", show(disp, field(disp, "screen_on_secs")), edit([this, disp] {
         choose({"Radio's own screen", "The small screen on the radio turns off after this time.", {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"5 minutes", 300}}, int(radio->value(disp, *radioField(disp, "screen_on_secs")).n),
                 [this, disp](int v) { tell(radio->set(disp, *radioField(disp, "screen_on_secs"), RadioValue::num(v))); }});
       }), "Turns off after this time.");
   heading(g, "More");
-  row(g, "Advanced settings", "", [this] { open(S_ADVANCED); }, "Every other setting this radio has.");
+  row(g, "All settings", "", [this] { open(S_ADVANCED); }, "Everything this radio can do, in plain words.");
+  row(g, "What do these words mean?", "", [this] { open(S_WORDS); });
   if (!closed) {
     row(g, "Restore NOMAD's radio settings", "", [this, lora] {
       auto go = [this](bool region) {
@@ -290,7 +331,7 @@ inline void App::drawRadio(Gfx &g) {
           toast("The radio already has them");
         }
       };
-      std::string text = "Sets the radio back to what NOMAD needs: transmit power 22, the wire to NOMAD, its own GPS and Bluetooth off, and its screen off after 10 seconds. Names, channels and keys stay.";
+      std::string text = "Sets the radio back to what NOMAD needs: sending strength 22, the wire to NOMAD, its own GPS and Bluetooth off, and its screen off after 10 seconds. Names, channels and keys stay.";
       if (radio->value(lora, *radioField(lora, "region")).n == 1) {
         confirm({"Restore?", text, "Restore", false, [go] { go(false); }});
       } else {
@@ -324,6 +365,11 @@ inline void App::drawChannel(Gfx &g) {
         choose(p);
       }));
   toggle(g, "Muted", radio->muted(chan_), edit([this] { tell(radio->setMuted(chan_, !radio->muted(chan_))); }), "Messages still arrive, but don't light the screen.");
+  heading(g, "Internet");
+  for (int i : {CH_UP, CH_DOWN}) {
+    const RadioField &f = CH_FIELDS[i];
+    toggle(g, label(slot, f), radio->value(slot, f).n, edit([this, slot, &f] { tell(radio->set(slot, f, RadioValue::num(!radio->value(slot, f).n))); }), words(slot, f)->about);
+  }
   heading(g, "Key");
   if (!radio->live()) {
     note(g, "NOMAD doesn't keep channel keys. Turn on the mesh switch to see it.");
@@ -393,63 +439,159 @@ inline void App::drawQr(Gfx &g) {
 }
 
 // ---------------------------------------------------------------- every other setting
+inline std::string App::sectionName(int i) {
+  const PlainSection *p = plainSection(RADIO_SECTIONS[i].name);
+  return p ? p->name : RADIO_SECTIONS[i].label;
+}
 inline void App::drawAdvanced(Gfx &g) {
-  page(g, "Advanced");
+  page(g, "All settings");
   if (const char *r = radio->advancedReadOnly()) {
     note(g, radio->live() ? r : "These are the last known settings. Turn on the mesh switch to change them.", ORANGE);
   }
   for (RadioKind kind : {RS_CONFIG, RS_MODULE}) {
-    heading(g, kind == RS_CONFIG ? "Radio" : "Modules");
+    heading(g, kind == RS_CONFIG ? "The radio itself" : "Extras");
     for (int i = 0; i < RADIO_SECTION_COUNT; i++) {
       if (RADIO_SECTIONS[i].kind == kind && radio->known(i)) {
-        row(g, RADIO_SECTIONS[i].label, "", [this, i] {
+        const PlainSection *p = plainSection(RADIO_SECTIONS[i].name);
+        row(g, sectionName(i), "", [this, i] {
           section_ = i;
           open(S_SECTION);
-        });
+        }, std::string(p ? p->about : "") + (rawNames_ ? std::string("\nMeshtastic: ") + RADIO_SECTIONS[i].label : ""));
       }
     }
   }
-  note(g, "Names are Meshtastic's own. meshtastic.org/docs explains each one.", DIM, F13);
+  heading(g, "Help");
+  toggle(g, "Show Meshtastic's own names too", rawNames_, [this] { rawNames_ = !rawNames_; }, "Handy when you follow a guide from the internet.");
+  row(g, "What do these words mean?", "", [this] { open(S_WORDS); });
   endPage(g);
   saveBar(g);
 }
 inline void App::drawSection(Gfx &g) {
-  page(g, RADIO_SECTIONS[section_].label);
+  page(g, sectionName(section_).c_str());
   pageEnd_ = radio->changed() ? bar_ - 70 : bar_;
   g.setClip({0, 96, g.W, pageEnd_ - 96});
   bool closed = radio->advancedReadOnly();
   if (closed) {
     note(g, radio->live() ? radio->advancedReadOnly() : "Last known settings. Turn on the mesh switch to change them.", ORANGE);
   }
+  if (const PlainSection *p = plainSection(RADIO_SECTIONS[section_].name)) {
+    note(g, p->about);
+  }
   int slot = section_;
-  for (const RadioField *f : slotFields(slot)) {
-    const char *lock = lockReason(slot, *f), *warn = fieldNote(slot, *f);
-    std::string sub = lock ? lock : warn ? warn : "";
-    std::string v = f->name == std::string("private_key") ? "Never shown" : valueText(slot, *f, radio->value(slot, *f));
-    if (radio->changed(slot, *f)) {
-      sub += std::string(sub.empty() ? "" : " ") + "Changed, not saved yet.";
+  // What can be changed comes first. What is locked follows below, each with its reason.
+  for (bool locked : {false, true}) {
+    bool any = false;
+    for (const RadioField *f : slotFields(slot)) {
+      const char *lock = lockReason(slot, *f), *warn = fieldNote(slot, *f);
+      if ((lock != nullptr) != locked) {
+        continue;
+      }
+      if (locked && !any) {
+        heading(g, "Locked, to keep NOMAD working");
+      }
+      any = true;
+      const PlainField *p = words(slot, *f);
+      std::string sub = p ? p->about : "";
+      for (const char *more : {lock, warn}) {
+        sub += more ? std::string(sub.empty() ? "" : "\n") + more : "";
+      }
+      if (rawNames_) {
+        sub += std::string("\nMeshtastic: ") + f->label;
+      }
+      if (radio->changed(slot, *f)) {
+        sub += "\nChanged, not saved yet.";
+      }
+      std::string v = f->name == std::string("private_key") ? "Never shown" : valueText(slot, *f, radio->value(slot, *f));
+      std::function<void()> tap;
+      if (!closed && !lock) {
+        tap = [this, slot, f] { editField(slot, *f); };
+      }
+      const bool on = radio->value(slot, *f).n;
+      row(g, label(slot, *f), v, tap, {f->type == FT_BOOL ? (on ? GREEN : DIM) : TXT, sub, lock != nullptr, warn && !lock ? ORANGE : DIM, -1, f->type == FT_BOOL ? on : -1});
     }
-    std::function<void()> tap;
-    if (!closed && !lock) {
-      tap = [this, slot, f] { editField(slot, *f); };
-    }
-    row(g, f->label, v, tap, {f->type == FT_BOOL ? (radio->value(slot, *f).n ? GREEN : DIM) : TXT, sub, lock != nullptr, warn && !lock ? ORANGE : DIM});
   }
   endPage(g);
   saveBar(g);
 }
+// What goes along with a position: one switch for each thing.
+inline void App::drawFlags(Gfx &g) {
+  const int pos = radioSection("position", RS_CONFIG);
+  const RadioField &f = *radioField(pos, "position_flags");
+  page(g, "With my position");
+  pageEnd_ = radio->changed() ? bar_ - 70 : bar_;
+  g.setClip({0, 96, g.W, pageEnd_ - 96});
+  note(g, "Your place is always sent. Each thing more makes the message longer.");
+  const bool closed = radio->advancedReadOnly();
+  const uint64_t now = radio->value(pos, f).n;
+  for (auto &one : POSITION_FLAGS) {
+    toggle(g, one.name, now & one.bit, closed ? std::function<void()>() : [this, pos, &f, &one] { tell(radio->set(pos, f, RadioValue::num(radio->value(pos, f).n ^ one.bit))); }, one.about);
+  }
+  endPage(g);
+  saveBar(g);
+}
+inline void App::drawWords(Gfx &g) {
+  page(g, "What words mean");
+  for (auto &w : WORDS) {
+    row(g, w.word, "", nullptr, w.meaning);
+  }
+  endPage(g);
+}
+// Ready times, and typing one.
+inline void App::pickTime(int slot, const RadioField &f) {
+  const uint64_t now = radio->value(slot, f).n;
+  const PlainField *w = words(slot, f);
+  Pick p{label(slot, f), aboutField(slot, f), {}, int(now), [this, slot, &f](int v) {
+    if (v == -1) {
+      typeField(slot, f);
+    } else {
+      tell(radio->set(slot, f, RadioValue::num(v)));
+    }
+  }};
+  if (w->zero) {
+    p.items.push_back({w->zero, 0});
+  }
+  bool there = !now;
+  for (int s : {10, 30, 60, 300, 900, 1800, 3600, 10800, 21600, 43200, 86400}) {
+    if (!there && now < uint64_t(s)) {
+      p.items.push_back({duration(now), int(now)});
+      there = true;
+    }
+    there |= now == uint64_t(s);
+    p.items.push_back({duration(s), s});
+  }
+  if (!there) {
+    p.items.push_back({duration(now), int(now)});
+  }
+  p.items.push_back({"Another time", -1});
+  choose(p);
+}
 inline void App::editField(int slot, const RadioField &f) {
-  RadioValue now = radio->value(slot, f);
+  const RadioValue now = radio->value(slot, f);
+  const PlainField *p = words(slot, f);
+  const std::string unit = p ? p->unit : "";
   if (f.type == FT_BOOL) {
     tell(radio->set(slot, f, RadioValue::num(!now.n)));
-    return;
+  } else if (f.type == FT_ENUM) {
+    pickField(slot, f, label(slot, f).c_str(), aboutField(slot, f));
+  } else if (unit == "time") {
+    pickTime(slot, f);
+  } else if (unit == "flags") {
+    open(S_FLAGS);
+  } else if (unit == "place") {
+    Pick q{label(slot, f), aboutField(slot, f), {}, int(now.n), [this, slot, &f](int v) { tell(radio->set(slot, f, RadioValue::num(v))); }};
+    for (int b : {0, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 32}) {
+      q.items.push_back({b ? sharing(b) : USUAL, b});
+    }
+    choose(q);
+  } else {
+    typeField(slot, f);
   }
-  if (f.type == FT_ENUM) {
-    pickField(slot, f, f.label, "");
-    return;
-  }
+}
+inline void App::typeField(int slot, const RadioField &f) {
+  const RadioValue now = radio->value(slot, f);
+  const PlainField *w = words(slot, f);
   Entry e;
-  e.title = f.label;
+  e.title = label(slot, f);
   e.max = f.type == FT_TEXT ? f.limit : 160;
   e.secret = fieldSecret(slot, f);
   if (f.many) {
@@ -463,9 +605,16 @@ inline void App::editField(int slot, const RadioField &f) {
     e.hint = "Up to " + std::to_string(f.limit) + " characters.";
     e.value = e.secret ? "" : now.s;
   } else {
-    e.hint = f.type == FT_FLOAT ? "A number. Decimals are allowed." : "A whole number.";
+    const bool time = w && !strcmp(w->unit, "time");
+    char b[32];
+    snprintf(b, 32, "%g", now.f);
+    e.hint = time ? "In seconds. 900 is 15 minutes, 3600 is an hour." : f.type == FT_FLOAT ? "A number. Decimals are allowed." : "A whole number.";
     e.numbers = true;
-    e.value = e.secret ? "" : valueText(slot, f, now);
+    e.value = e.secret ? "" : f.type == FT_FLOAT ? b : std::to_string(int64_t(now.n));
+  }
+  if (slot < SLOT_CHANNEL) {
+    const std::string about = aboutField(slot, f);
+    e.hint = about.substr(0, about.find('\n')) + " " + e.hint + (about.find('\n') == std::string::npos ? "" : " " + about.substr(about.find('\n') + 1));
   }
   const RadioField *p = &f;
   e.done = [this, slot, p](const std::string &t) -> std::string {
