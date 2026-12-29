@@ -1,15 +1,14 @@
 Ref,Part,Exact item,Qty,Price USD,Basis,Link
 U1,Screen and main processor,"Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3, plain version without camera (SKU 33874). Also on Amazon: amazon.com/dp/B0GV42GCRQ",1,40.32,"RobotShop price incl. US tariffs, Dec 2026",https://www.robotshop.com/products/waveshare-esp32-p4-43-touch-display-development-board-480800-5-point-touch-wi-fi-6-bluetooth-5-no-camera
 U2,Mesh radio,"Heltec WiFi LoRa 32 V4, high-power version, 863-928 MHz. Pin headers stay off. Comes with a battery lead",1,26.97,Listed price Dec 2026. Shown as sold out in one place and in stock in another,https://store.rokland.com/products/heltec-wifi-lora-32v4-esp32s3-sx1262-lora-node-meshtastic-lorawan
-ANT1,Antenna,"Rokland 915 MHz stubby antenna, SMA male, with a short IPEX to SMA lead and nut",1,5.97,Listed price Dec 2026,https://store.rokland.com/products/915-mhz-antenna-ipex-sma-female-pigtail-conversion-package-for-heltec-wifi-lora-32v3
-W2,Antenna lead,"U.FL/IPEX to SMA female panel lead, 150 mm. The jack needs at least 15 mm of thread, which Adafruit does not list: measure it",1,3.95,Listed price Oct 2026,https://www.adafruit.com/product/851
+ANT1,Antenna,"Rokland 915 MHz stubby antenna, SMA male, with a short IPEX to SMA lead and nut. The phone uses that lead: its jack needs at least 13 mm of thread, which the seller does not list, so measure it",1,5.97,Listed price Dec 2026,https://store.rokland.com/products/915-mhz-antenna-ipex-sma-female-pigtail-conversion-package-for-heltec-wifi-lora-32v3
 U3,GPS receiver board,"SparkFun GNSS L1/L5 Breakout, NEO-F10N, SMA (GPS-24114)",1,41.50,Listed price Dec 2026,https://www.sparkfun.com/sparkfun-gnss-l1-l5-breakout-neo-f10n-sma.html
-ANT2,"GPS antenna, two bands","Taoglas AGVLB.25A.07.0060A, 25 x 25 x 12 mm, 60 mm lead with U.FL",1,30.77,DigiKey price Dec 2026,https://www.digikey.com/en/products/detail/taoglas-limited/AGVLB-25A-07-0060A/28263379
-A1,GPS antenna adapter,"Molex 73386-0850, SMA plug to U.FL jack, straight",1,6.73,DigiKey price Oct 2026,https://www.digikey.com/en/products/detail/molex/0733860850/3878246
+ANT2,"GPS antenna, two bands","Waveshare Q23 helical, L1/L2/L5, active, SMA male, 23 x 56 mm. It screws straight onto U3. The page lists four sizes: pick Q23",1,17.99,"Top of the page's price range, Dec 2026. Before shipping and any duty",https://www.waveshare.com/gnss-helical-antenna.htm
 U4,Accelerometer and compass,"Adafruit 4413, LSM303AGR",1,12.50,Listed price Dec 2026,https://www.adafruit.com/product/4413
-BT1,Battery,"LiPo 955565 or 965866, 3.7 V, about 5000 mAh, protected, 2-pin, up to 9.6 x 58 x 68 mm. Price guide only: buy one whose datasheet allows 2 A charging, with UL or IEC 62133 papers",1,21.99,"Listed price Dec 2026, sold out there. Similar packs are on Amazon",https://meshnology.com/products/3-7v-5000mah-lipo-battery-with-usb-charger-for-arduino-esp32-drone
+BT1,Battery,"MakerFocus 10,000 mAh LiPo, 3.7 V, protected, PH2.0 plug, 8.8 x 65 x 112 mm, give or take 2 mm. Also on Amazon: amazon.com/dp/B093WS6C66",1,20.79,Listed price Dec 2026,https://www.makerfocus.com/products/makerfocus-3-7v-lipo-battery-10000mah-lithium-rechargeable-battery-9065115-with-micro-ph2-0-plug-for-raspberry-pi-ups-board
 SD1,Map card,64 GB A1 microSD. The map takes 31.5 GB,1,16.79,Seen in a search on 27 Dec 2026. Prices differ a lot: check before buying,https://www.ebay.com/itm/336886552111
-"S1, R1",Small parts,"SS12D00G3 slide switch (3 mm lever, 0.5 A), 4.7k resistor, MX1.25 lead, JST-PH 2.0 socket, 24 and 28 AWG wire",1,6.00,Estimate,
-Case,Filament,About 130 g PETG,1,3.00,Estimate,
+"S1, R1",Small parts,"SS12D00G3 slide switch (three pins, 3 mm lever, 0.5 A), 4.7k resistor, 2-pin MX1.25 lead, 2-pin JST-PH 2.0 socket with wires, 24 and 28 AWG wire, heat-shrink. The SH1.25 lead comes with U2",1,6.00,Estimate,
+TH1,Heat cut-out,"45 °C, normally closed, rated for at least 3 A (KSD9700 type, about 20 x 8 x 3 mm). In the battery's + wire. Don't fit the battery without it",1,,"Not in total. A pack of five of the 85 °C version was $8.79 in Dec 2026",
+Case,Filament,About 146 g PETG,1,4.00,Estimate,
 H1,Screws and inserts,"4x M3x18 socket cap screws and 4x M3x6x4 brass heat-set inserts, from the Preciva 360-piece M3 kit",1,,"Kit price not seen, not in total",https://www.amazon.com/dp/B0F9WDPG6S
-,TOTAL,,,216.49,"Before shipping, tax and import duty. The M3 screw kit is not included",
+,TOTAL,,,192.83,"Before shipping, tax and import duty. The heat cut-out and the M3 screw kit are not included",
