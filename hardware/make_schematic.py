@@ -16,7 +16,7 @@ def wire(pts,c,dot=[]):
 def gnd(x,y): o.append(f'<path d="M{x},{y} v12 M{x-12},{y+12} h24 M{x-8},{y+17} h16 M{x-3},{y+22} h6" stroke="#22272E" stroke-width="2.4" fill="none"/>')
 def res(x,y,l,ref):  o.append(f'<rect x="{x}" y="{y-8}" width="{l}" height="16" fill="#fff" stroke="#22272E" stroke-width="2"/>'); T(x+l/2,y-14,ref,13,a='middle',w=600)
 def btn(x,y,ref,lab): o.append(f'<path d="M{x},{y} h16 M{x+44},{y} h16 M{x+14},{y-12} h32 M{x+30},{y-12} v-10" stroke="#22272E" stroke-width="2.4" fill="none"/><circle cx="{x+16}" cy="{y}" r="3.5"/><circle cx="{x+44}" cy="{y}" r="3.5"/>'); T(x+30,y+24,ref,14,a='middle',w=700); T(x+30,y+41,lab,13,'#5A6672','middle')
-T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision S. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
+T(40,48,'NOMAD wiring schematic',28,w=700); T(40,74,'Mesh phone with the SparkFun NEO-F10N GPS board. Drawing revision T. '+'Net names match firmware/src/pins.h. P1 pin numbers are from the board maker\'s schematic. Pin 1 is at the end marked 5V and 3V3.',15,'#5A6672')
 # screen board
 X,Y=560,130; box(X,Y,460,780,'U1','Waveshare ESP32-P4-WIFI6','Touch-LCD-4.3: 4.3 in 480x800, ETA6098 charger')
 T(X+230,Y+90,'P1  40-pin header (socket removed, wires on its pads)',13,'#5A6672','middle',600)
@@ -32,7 +32,7 @@ gx,gy=1250,170; box(gx,gy,300,215,'U3','SparkFun NEO-F10N','')
 G={k:pin(gx,gy+80+i*35,'l','',k) for i,k in enumerate(['3V3','GND','TX','RX'])}
 gk=list(G.values()); wire([R['18'],gk[0]],'pwr'); wire([R['19'],gk[1]],'gnd'); wire([R['22'],gk[2]],'gps'); wire([R['20'],gk[3]],'gps')
 T(gx+14,gy+46,'GPS-24114, row marked External Serial',13,'#5A6672')
-for i,t_ in enumerate(['Cut the USB-TX and USB-RX links on its back first.','Use 3V3. Never put 3.3 V or battery on its 5V pin.','ANT2: Waveshare Q23, on a U.FL lead and an SMA adapter.']): T(gx,gy+236+i*18,t_,13,('#C8281E' if i<2 else '#5A6672'))
+for i,t_ in enumerate(['Cut the USB-TX and USB-RX links on its back first.','Use 3V3. Never put 3.3 V or battery on its 5V pin.','ANT2: Waveshare Q23, screwed straight onto the board.']): T(gx,gy+236+i*18,t_,13,('#C8281E' if i<2 else '#5A6672'))
 o.append(f'<path d="M{gx+300},{gy+80} h40 v-60" stroke="{C["rf"]}" stroke-width="3" fill="none"/><path d="M{gx+340},{gy+22} v-34 M{gx+324},{gy-22} L{gx+340},{gy+4} L{gx+356},{gy-22}" stroke="{C["rf"]}" stroke-width="3" fill="none"/>'); T(gx+290,gy+85,'SMA',14,a='end'); T(gx+340,gy+104,'ANT2',14,a='middle',w=700); T(gx+340,gy+121,'L1/L5',12,'#5A6672','middle')
 mx,my=1250,475; box(mx,my,300,190,'U4','LSM303AGR','Accelerometer and compass, Adafruit 4413')
 Q=[pin(mx,my+65+i*35,'l','',k) for i,k in enumerate(['VIN','GND','SDA','SCL'])]

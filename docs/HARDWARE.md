@@ -1,6 +1,6 @@
 # The hardware
 
-NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat in the back, behind a tray that carries the boards. The GPS board is the SparkFun NEO-F10N, which uses two GPS bands. Its antenna, a Waveshare Q23, screws on top beside the mesh antenna.
+NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat in the back, behind a tray that carries the boards. The GPS board is the SparkFun NEO-F10N, which uses two GPS bands. Its antenna, a Waveshare Q23, screws straight onto that board through the top of the case.
 
 **Nobody has built or tested this.** Have someone qualified check the design before you order parts, print it or carry it.
 
@@ -8,13 +8,13 @@ NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat i
 
 | | |
 |---|---|
-| Size | 140 x 78 x 41.3 mm. The antennas add about 58 mm on top |
-| Weight | About 472 g, estimated on a computer |
-| Parts | About $207 before shipping and tax: [NOMAD_BOM.csv](../hardware/NOMAD_BOM.csv) |
+| Size | 140 x 78 x 35 mm. The antennas add about 50 mm on top |
+| Weight | About 446 g, estimated on a computer |
+| Parts | About $193 before shipping and tax: [NOMAD_BOM.csv](../hardware/NOMAD_BOM.csv) |
 | Wiring | [NOMAD_schematic.pdf](../hardware/NOMAD_schematic.pdf) |
 | Print files | [case/](../case) |
 
-<p align="center"><img src="../renders/nomad_inside_labelled.png" width="560" alt="Inside the phone with the back shell, the battery and the board tray taken off: both antennas on top, the GPS board beside the mesh radio, and the accelerometer and compass board behind it"></p>
+<p align="center"><img src="../renders/nomad_inside_labelled.png" width="560" alt="Inside the phone with the back shell, the battery and the board tray taken off: the GPS antenna screwed onto the GPS board, with the mesh radio and the accelerometer and compass board beside and below it"></p>
 
 ## Battery
 
@@ -44,12 +44,12 @@ NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat i
 |---|---|
 | Receiver | SparkFun GNSS L1/L5 Breakout, NEO-F10N, SMA (GPS-24114), $41.50 |
 | Antenna | [Waveshare Q23](https://www.waveshare.com/gnss-helical-antenna.htm) helical, L1/L2/L5, SMA male, 23 x 56 mm. The page lists four sizes at $15.99 to $17.99: pick **Q23** |
-| Lead | Adafruit 851, U.FL to SMA panel jack, 150 mm, $3.95. The same part as the mesh antenna's lead |
-| Adapter | Molex 73386-0850, SMA plug to U.FL jack, $6.73 |
 
-The antenna screws on top of the case, at the right. Inside, its lead clips to the adapter on the GPS board.
+The antenna screws straight onto the GPS board's own socket, with no adapter and no lead. It goes through a round opening in the top of the case, on the left, and the case holds its sides. Turn it by hand only, and take it off before you open the case.
 
-**Never swap the two antennas or their leads.** The mesh radio's signal could damage the GPS board, and the radio must never send without its own antenna.
+**Try this before you print:** screw the antenna onto the bare board. Its base is flat, with the nut inside, so it has to tighten fully before it touches the edge of the board. About 0.6 mm should be left between them. If it touches first, the case won't fix that.
+
+**Never swap the two antennas.** The mesh radio's signal could damage the GPS board, and the radio must never send without its own antenna.
 
 Wire the board's row marked External Serial:
 
@@ -68,30 +68,43 @@ The Q23's amplifier gives 28 dB. The receiver takes up to 25 dB as it leaves the
 
 ## Motion sensor
 
-The accelerometer and the compass are one chip, the LSM303AGR, on the Adafruit 4413 board. It sits on pegs on the board tray, behind the GPS board, with its parts toward the screen. Calibrate the compass after the case is closed, because the boards and the battery near it affect it. The battery is right behind it, so check the heading with the screen on and with the mesh radio sending.
+The accelerometer and the compass are one chip, the LSM303AGR, on the Adafruit 4413 board. It sits on pegs on the board tray, below the GPS board and left of the mesh radio, with its parts toward the screen. Calibrate the compass after the case is closed, because the boards and the battery near it affect it. The battery is right behind it. Twist each red battery wire together with its black one and keep them away from the board. Check the heading with the screen on and with the mesh radio sending.
 
-## Antenna leads
+## Mesh antenna lead
 
-Both are the same part. The mesh antenna's has to be about 150 mm long, because the radio's antenna socket is at its lower end. The GPS antenna's has length to spare: lay the rest in one loose loop. The jacks need at least 15 mm of thread. Adafruit doesn't list the thread length, so measure it.
+The short one that comes in Rokland's kit should do, because the jack is only about 40 mm from the radio's antenna socket. The jack needs at least 13 mm of thread. The seller gives no lengths, so measure it. If it's too short, look for one with a longer thread.
+
+## Room for the wiring
+
+| Place | Room |
+|---|---|
+| Between the screen board and the divider, over the 40-pin pads | 5.1 mm deep |
+| Between the divider and the board tray, where the wires run | 6.6 mm deep |
+| Empty pocket below the boards, for spare wire and the battery's plug | About 70 x 30 mm, 6.6 mm deep |
+| Left of the GPS board, for its four wires | 5.4 mm wide |
+| Openings in the divider | 8 x 50 mm and 8 x 18 mm at the left, 3 x 17 mm at the right |
+
+All 16 wires and the mesh antenna's lead were routed in the 3D model, and none of them runs through a part. That is with no spare length. The pocket is there for the spare: leave about 80 mm on each wire, so that the case can open like a book. 
+<p align="center"><img src="../renders/nomad_wiring.png" width="560" alt="The open phone from the front, with the screen and the divider taken off: the wires run to the GPS board, the compass board, the mesh switch and the mesh radio"></p>
 
 ## Print
 
-- PETG, solid infill, no supports. About 165 g.
+- PETG, solid infill, no supports. About 146 g.
 - Front shell and back shell: outside face down. Board tray: smooth side down.
 - `case/nomad_print_set-plate-1.3mf` and `-plate-2.3mf` hold all the printed parts, for a 256 x 256 mm printer.
 - Screws are M3 x 18, with M3 x 6 x 4 brass inserts.
-- Measure the screen board, the battery, both antenna jacks and the adapter first, change the 3D model to match, and only then print. `case/nomad_assembly.step` opens in any CAD program.
+- Measure the screen board, the battery, the GPS antenna's width and the mesh antenna's jack first, change the 3D model to match, and only then print. `case/nomad_assembly.step` opens in any CAD program.
 
 Strength was only estimated on a computer, for a typical print and a brief push. Each part was meant to hold at least 2 times its load:
 
 | Push | Estimated margin |
 |---|---|
-| 50 N on the front, above the screen | 7.8 times |
-| 12 N on the mesh antenna's tip | 2.9 times |
-| 12 N on the GPS antenna's tip | 2.6 times |
+| 50 N on the front, above the screen | 5.5 times |
+| 12 N on the mesh antenna's tip | 2.2 times |
+| 12 N on the GPS antenna's tip | 2.7 times |
 | 60 N on the back, over the battery | 3.3 times |
 
-A poor print could break at the antennas just below 12 N. A fall was not estimated: the antennas would take much of it, so take them off before you pack the phone.
+The GPS figure counts on the case alone to hold the antenna, not the GPS board. A poor print could break at the mesh antenna at about 8 N, and at the GPS antenna just below 12 N. A fall was not estimated: the antennas would take much of it, so take them off before you pack the phone.
 
 ## Firmware
 
@@ -99,7 +112,7 @@ Use NOMAD 1.3.1 or newer: [the ready-to-load files](../firmware/ready-to-load) h
 
 ## Before you rely on it
 
-- **Test the GPS outdoors** with the mesh radio sending. The two antennas are about 46 mm apart, and nobody has measured how much they disturb each other.
+- **Test the GPS outdoors** with the mesh radio sending. The two antennas are about 38 mm apart, and nobody has measured how much they disturb each other.
 - **Don't fit the battery yet.** It still needs the cut-out and a meter check, as under [Battery](#battery).
-- **Wi-Fi:** the mesh radio stands behind the screen board's Wi-Fi antenna. Check the Wi-Fi range on the bench with the boards in place.
+- **Wi-Fi:** the GPS board and the battery stand behind the screen. Check the Wi-Fi range on the bench with everything in place.
 - Never plug in the Heltec's own USB-C while a battery is connected. Its battery lead goes in the socket marked Bat, not Sol.
