@@ -11,7 +11,7 @@ NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat i
 | Size | 140 x 78 x 35 mm. The antennas add about 50 mm on top |
 | Weight | About 446 g, estimated on a computer |
 | Parts | About $193 before shipping and tax: [NOMAD_BOM.csv](../hardware/NOMAD_BOM.csv) |
-| Wiring | [NOMAD_schematic.pdf](../hardware/NOMAD_schematic.pdf) |
+| Wiring | [NOMAD_schematic.pdf](../hardware/NOMAD_schematic.pdf), three sheets: see [Wiring](#wiring) |
 | Print files | [case/](../case) |
 
 <p align="center"><img src="../renders/nomad_inside_labelled.png" width="560" alt="Inside the phone with the back shell, the battery and the board tray taken off: the GPS antenna screwed onto the GPS board, with the mesh radio and the accelerometer and compass board beside and below it"></p>
@@ -30,8 +30,8 @@ NOMAD's case, GPS, wiring and battery. The battery is 10,000 mAh and lies flat i
 - **Measure it before you print.** If it is thicker than 9.5 mm, change the 3D model's battery thickness: the back gets deeper by the same amount.
 - MakerFocus gives 0.2C as its standard charge, which works out to 2 A. It has to allow that, because one misprinted digit on the screen board's drawing would make the charging 2 A.
 - Its page says the protection cuts off at about 1.8 to 2.1 A. On the bench, run the screen, Wi-Fi and the mesh radio together and check that it doesn't.
-- Fit a 45 °C cut-out in its + lead. It lies on the battery, inside the opening low on the left of the tray.
-- Check + and - of its plug with a meter before you connect it.
+- Fit a 45 °C cut-out in its + lead, before the lead splits. It must be normally closed and rated for at least 3 A (KSD9700 type). It lies on the battery, inside the opening low on the left of the tray.
+- Check + and - of its plug with a meter before you connect it: checks 11 to 14 on sheet 3 of the [wiring drawing](../hardware/NOMAD_schematic.pdf).
 - Tape it flat on the back shell's floor, leads toward the bottom, with thin foam in the gap at each side. Leave the gap in front of it empty, because it needs room to swell.
 - In NOMAD's settings, type 10000 under Battery size, so that its time left fits.
 - **Don't fit the battery without the cut-out.** Test from USB until then.
@@ -65,6 +65,31 @@ Wire the board's row marked External Serial:
 **Test it before you print.** Run the board from 3.3 V with the antenna connected, and get a position outdoors. Waveshare rates the Q23 from 3.3 V. The receiver powers it, and u-blox only promises 0.1 V less than the receiver's own supply, so about 3.2 V. It will probably work, but only the test shows it.
 
 The Q23's amplifier gives 28 dB. The receiver takes up to 25 dB as it leaves the factory and up to 35 dB in its low-gain mode, so NOMAD 1.3.1 switches it to low gain by itself. A Q25 gives 37 dB, which is too much for that setting.
+
+## Wiring
+
+[NOMAD_schematic.pdf](../hardware/NOMAD_schematic.pdf) has three sheets, and they use the same wire numbers:
+
+1. The schematic, with every pin that is used and every pin beside it that must stay empty.
+2. The real boards, with the hole each wire goes in.
+3. The wire list, and 14 polarity and wiring checks with the reading each one must give.
+
+<p align="center"><img src="../hardware/NOMAD_wiring.png" width="900" alt="The phone opened like a book: the back of the screen board on the left, the GPS, compass and mesh radio boards on the right, and 19 numbered wires between them, with close-ups of both battery sockets and the three-pin mesh switch"></p>
+
+**The mesh switch has three pins.** Battery + goes to the middle pin, the top pin goes to the mesh radio, and the bottom pin stays empty. Lever up is on.
+
+**Battery sockets.** Go by the + and - printed on the boards, not by the colors of a ready-made lead.
+
+| Socket | + | - |
+|---|---|---|
+| BAT on the screen board (MX1.25) | The contact nearer the 40-pin header | The contact nearer the USB sockets |
+| Bat on the Heltec (SH1.25) | The contact nearer the middle of the board | The contact nearer the board's edge |
+
+- The screen board's drawing shows no protection against a reversed battery. Do checks 11 to 14 on sheet 3 before you connect one.
+- Two sockets look like the right ones and are not: RTC on the screen board, and Sol on the Heltec.
+- Pins 1 and 3 of the 40-pin header carry 5 V, right beside the 3.3 V of pin 2. No wire goes there.
+
+The pins come from the makers' own files: Waveshare's [schematic](https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-4.3/ESP32-P4-WIFI6-Touch-LCD-4.3-schematic.pdf) and [pin table](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-4.3), Heltec's [datasheet](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/datasheet/WiFi_LoRa_32_V4.2.0.pdf) with its pin map and board photo and its V4.2 and V4.3 schematics, and SparkFun's and Adafruit's board files. That the switch's middle pin is the common one comes from [a seller's page](https://protosupplies.com/product/miniature-slide-switch/), so check 1 tests it. If a name printed on your board differs from the drawing, the board wins.
 
 ## Motion sensor
 

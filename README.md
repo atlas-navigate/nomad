@@ -182,7 +182,7 @@ This puts the software on a NOMAD, from nothing to a working map. You need:
 
 | | |
 |---|---|
-| Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [schematic](hardware/NOMAD_schematic.pdf). Read [docs/HARDWARE.md](docs/HARDWARE.md) first |
+| Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [wiring drawings](hardware/NOMAD_schematic.pdf), which include the polarity checks. Read [docs/HARDWARE.md](docs/HARDWARE.md) first |
 | Map card | A 64 GB microSD card marked A1, and a card reader. The map with its house numbers takes 31.5 GB. A larger card works too |
 | Cable | USB-C, one that carries data |
 | Computer | Windows, Mac or Linux for the firmware and the card. **Making the map image needs Linux** |
@@ -402,7 +402,7 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 |---|---|
 | `case/` | STL files, print set (3MF) and the assembly (STEP) |
 | `renders/`, `screens/` | Pictures of the phone, and its real screens drawn by the firmware code |
-| `hardware/` | Wiring schematic (PDF, SVG, PNG) and parts list (CSV) |
+| `hardware/` | Wiring drawings (schematic, positions on the boards, polarity checks: PDF, SVG, PNG) and parts list (CSV) |
 | `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, ATAK, updates, screens. Tested on a PC |
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |

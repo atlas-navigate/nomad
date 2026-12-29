@@ -9,6 +9,7 @@ You need: a USB-C cable that carries data, a multimeter, and a computer with Pyt
 ## Read this first
 
 - Unplug USB before you connect or disconnect any wire.
+- Before you solder, do checks 1 to 4 on sheet 3 of the [wiring drawings](../hardware/NOMAD_schematic.pdf). Do checks 8 to 10 when all the wires are on. Sheet 2 shows where each wire goes.
 - Stop and unplug if anything gets hot or smells.
 - The Heltec must never transmit without its antenna.
 - Watch the serial port in every step: `pio device monitor -b 115200` in the `firmware` folder. Use the USB-C port marked **USB TO UART**.
