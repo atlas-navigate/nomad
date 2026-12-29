@@ -647,6 +647,40 @@ struct Pages {                                          // a friend of App, so i
     all("position_extras");
     go(App::S_WORDS);
     all("words");
+    {                                                   // the passcode
+      a.lock.rnd = [] { return 7u; };
+      a.lock.onSave = [] { return true; };
+      a.lock.hash = [](const std::string &c, const uint8_t *, uint8_t *o) {                                         // the real one is slow. test_lock uses it
+        memset(o, 0, 32);
+        memcpy(o, c.data(), std::min<size_t>(32, c.size()));
+      };
+      go(App::S_LOCK);
+      all("passcode_off");
+      a.newCode();
+      a.code_ = "25";
+      all("passcode_new");
+      a.lock.set("2580");
+      go(App::S_LOCK);
+      all("passcode");
+      a.lockNow();
+      all("lock");
+      a.code_ = "258";
+      a.lock.save.wrong = 2;
+      all("lock_wrong");
+      a.lock.save.wrong = 4;
+      a.code_ = "";
+      a.lock.open("1", a.ms);
+      a.ms += 4000;
+      all("lock_wait");
+      a.forgot_ = 1;
+      all("lock_forgot");
+      a.forgot_ = 2;
+      all("lock_erase");
+      a.forgot_ = 0;
+      a.lock.save = {};
+      a.lock.locked = false;
+      go(App::S_WORDS);
+    }
     {                                                   // sharing with friends, in every state
       const std::vector<MeshNode> were = a.mesh.nodes;
       std::vector<uint32_t> who;

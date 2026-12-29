@@ -15,6 +15,7 @@ inline void App::drawSettings(Gfx &g) {
   heading(g, "This NOMAD");
   item(28, "GPS and compass", fix.valid ? "Found" : "Searching", GPS);
   item(16, "Display", std::to_string(set.brightness) + "%", S_DISPLAY);
+  item(23, "Passcode", lock.save.on ? "On" : "Off", S_LOCK);
   item(17, "Date and time", ZONES[set.zone < ZONE_COUNT ? set.zone : 0].name, S_TIME);
   item(18, "Battery", batteryText(), S_BATTERY);
   heading(g, "Help and software");
@@ -525,7 +526,7 @@ inline void App::drawLicenses(Gfx &g) {
 }
 inline void App::drawReset(Gfx &g) {
   page(g, "Reset");
-  note(g, "This erases what NOMAD itself has saved: its settings, all messages, saved places, saved Wi-Fi networks, the link with ATLAS and the sign-in to a TAK Server.", TXT);
+  note(g, "This erases what NOMAD itself has saved: its settings, the passcode, all messages, who sees your location, saved places, saved Wi-Fi networks, the link with ATLAS and the sign-in to a TAK Server.", TXT);
   note(g, "It does not change the mesh radio's settings, and it does not touch the map card.");
   bigButton(g, "Erase NOMAD's settings", LINE, RED, [this] {
     confirm({"Erase everything?", "Settings, messages, saved places, saved networks, the link with ATLAS and the TAK Server sign-in will be gone. This can't be undone. NOMAD then restarts.", "Erase", true, [this] {

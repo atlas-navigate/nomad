@@ -12,6 +12,7 @@
 #include "look.h"
 #include "mesh_client.h"
 #include "friends.h"
+#include "lock.h"
 #include "places.h"
 #include "plain_words.h"
 #include "radio_config.h"
@@ -40,7 +41,7 @@ class App {
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, S_SHARE, S_FRIEND, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, S_SHARE, S_FRIEND, S_LOCK, S_CODE, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
@@ -73,17 +74,17 @@ class App {
     if (ms - turnedMs_ > 200) turned(); return done;
   }
   void turned() { float d = face.update(ms, fix, compass); if ((d < 0) != (shown_ < 0) || (d >= 0 && fabs(turnAngle(shown_, d)) > 4)) { shown_ = d; turnedMs_ = ms; if (screen == MAP) dirty = true; } }
-  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); viewTick(); findTick(); }
+  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); viewTick(); findTick(); lockTick(); }
   void go(Point to, const char *name) { if (!fix.valid) { toast("Waiting for GPS"); return; } snprintf(pend_, 96, "%s", name); if (!nav.start(pt(fix), fix.course, to, pend_)) { toast("No road route to there"); return; } spoken_ = -1; follow = true; view.zoom = 16; screen = MAP; pin_.on = false; dirty = true; }
   bool finding() const { return finding_; }
   void open(Screen s) { trail_.push_back({screen, scroll_}); screen = s; scroll_ = 0; dirty = true; }
   void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastOn_ = true; toastAt_ = ms; dirty = true; }
-  void action() { if (screen == MAP) follow = true, pin_.on = false; else screen = MAP, trail_.clear(); dirty = true; }                         // the lower side button
-  void drag(int dx, int dy) { if (screen == MAP) { View v = scene(); double la, lo; TileMap::unproject(v, v.r.x + v.r.w * v.ax - dx, v.r.y + v.r.h * v.ay - dy, la, lo); view = v; view.lat = la; view.lon = lo; follow = false; dirty = true; } else scroll_ = std::max(0, scroll_ + (screen == CHAT ? dy : -dy)), dirty = true; }
-  void pinch(float dz) { view.zoom = std::clamp(view.zoom + dz, 4.0, 19.0); dirty = true; }                                 // ATLAS's range: 4 to 19
+  void action() { if (lock.locked) return; if (screen == MAP) follow = true, pin_.on = false; else screen = MAP, trail_.clear(); dirty = true; }                         // the lower side button
+  void drag(int dx, int dy) { if (lock.locked) return; if (screen == MAP) { View v = scene(); double la, lo; TileMap::unproject(v, v.r.x + v.r.w * v.ax - dx, v.r.y + v.r.h * v.ay - dy, la, lo); view = v; view.lat = la; view.lon = lo; follow = false; dirty = true; } else scroll_ = std::max(0, scroll_ + (screen == CHAT ? dy : -dy)), dirty = true; }
+  void pinch(float dz) { if (lock.locked) return; view.zoom = std::clamp(view.zoom + dz, 4.0, 19.0); dirty = true; }                                 // ATLAS's range: 4 to 19
   void tap(int x, int y) { for (size_t i = hits_.size(); i-- > 0;) if (hits_[i].r.has(x, y)) { auto f = hits_[i].f; f(); dirty = true; return; } }
   void longPress(int x, int y) {
-    if (screen != MAP || nav.active || y < 104 || y >= cardTop()) {                       // only on the map itself, not on what lies over it
+    if (lock.locked || screen != MAP || nav.active || y < 104 || y >= cardTop()) {                       // only on the map itself, not on what lies over it
       return;
     }
     double la, lo;
@@ -92,7 +93,7 @@ class App {
     show(at, spotName(at), "", view.zoom);
   }
   // ---- drawing. Returns false while map tiles are still loading.
-  bool draw(Gfx &g) { wear(g); hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; case VIEW: drawView(g); break; default: drawMore(g); } statusBar(g); if (screen != CHAT && screen != SEARCH && screen != ENTRY && screen != VIEW) tabs(g); if (toastOn_) { int w = Gfx::width(F16, toast_) + 44; int y = screen == MAP && cardTop() < bar_ ? cardTop() - 60 : bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, INK); } if (!done) dirty = true; return done; }
+  bool draw(Gfx &g) { wear(g); hits_.clear(); dirty = false; bool done = true; bar_ = g.H - 74; if (lock.locked) { drawLock(g); statusBar(g); return true; } switch (screen) { case MAP: done = drawMap(g); break; case SEARCH: drawSearch(g); break; case MSGS: drawMsgs(g); break; case CHAT: drawChat(g); break; case PEOPLE: drawPeople(g); break; case ATLAS: drawAtlas(g); break; case GPS: drawGps(g); break; case VIEW: drawView(g); break; default: drawMore(g); } statusBar(g); if (screen != CHAT && screen != SEARCH && screen != ENTRY && screen != VIEW) tabs(g); if (toastOn_) { int w = Gfx::width(F16, toast_) + 44; int y = screen == MAP && cardTop() < bar_ ? cardTop() - 60 : bar_ - 150; g.round((g.W - w) / 2, y, w, 46, 23, 0xF2F5F8); g.textC(g.W / 2, y + 11, toast_, F16, INK); } if (!done) dirty = true; return done; }
   uint32_t chatWith = BROADCAST; int chatChannel = 0; std::string draft, query;
   bool chatTak = false;                                 // chatWith is somebody on ATAK, not on the mesh radio
   void openChat(bool isTak, uint32_t who, int channel = 0);
@@ -100,6 +101,8 @@ class App {
   int friendsGroup() const;
   void makeGroup();
   void stopSharing();
+  Lock lock;                                            // while it is locked, nothing but drawLock() is drawn or can be touched
+  void lockNow();
 
  private:
   friend struct Pages;                                  // the simulator, which takes a picture of every page
@@ -132,7 +135,7 @@ class App {
   void icon(Gfx &g, int k, float x, float y, Color c) { float w = 2.6f; switch (k) { case 0: g.polygon({{x, y - 11}, {x + 9, y + 11}, {x, y + 6}, {x - 9, y + 11}}, {4}, c); break; case 1: g.round(x - 12, y - 10, 24, 17, 5, c); g.polygon({{x - 6, y + 5}, {x + 3, y + 5}, {x - 6, y + 13}}, {3}, c); break; case 2: g.circle(x, y - 5, 5.5f, c); g.round(x - 10, y + 3, 20, 10, 5, c); break; case 3: g.line({x - 9, y + 10}, {x, y - 10}, w, c); g.line({x, y - 10}, {x + 9, y + 10}, w, c); g.line({x - 5, y + 3}, {x + 5, y + 3}, w, c); break; case 4: g.ring(x - 2, y - 2, 7, w, c); g.line({x + 4, y + 4}, {x + 10, y + 10}, w, c); break; case 5: g.line({x - 7, y - 7}, {x + 7, y + 7}, w, c); g.line({x - 7, y + 7}, {x + 7, y - 7}, w, c); break; case 6: g.ring(x, y, 7, w, c); g.circle(x, y, 2.5f, c); for (float a : {0.f, 1.5708f, 3.1416f, 4.7124f}) g.line({x + cosf(a) * 8, y + sinf(a) * 8}, {x + cosf(a) * 12, y + sinf(a) * 12}, w, c); break; case 11: g.polygon({{x, y - 11}, {x + 12, y}, {x + 8, y}, {x + 8, y + 10}, {x - 8, y + 10}, {x - 8, y}, {x - 12, y}}, {7}, c); break;  case 7: g.line({x - 8, y}, {x + 8, y}, w, c); g.line({x, y - 8}, {x, y + 8}, w, c); break; case 8: g.line({x - 8, y}, {x + 8, y}, w, c); break; case 9: g.line({x + 4, y - 8}, {x - 5, y}, w, c); g.line({x - 5, y}, {x + 4, y + 8}, w, c); break; case 10: g.polygon({{x - 10, y - 9}, {x + 12, y}, {x - 10, y + 9}, {x - 5, y}}, {4}, c); break; default: bigIcon(g, k, x, y, c); } }
   void button(Gfx &g, int x, int y, int k, std::function<void()> f, bool lit = false) { if (lit) g.circle(x, y, 27, ACCENT); else overMap(g, x - 27, y - 27, 54, 54, 27); icon(g, k, x, y, lit ? INK : TXT); hit({x - 32, y - 32, 64, 64}, std::move(f)); }
   void statusBar(Gfx &g) {                             // time on the left; GPS, mesh radio, Wi-Fi or ATLAS, and battery on the right
-    bool m = screen == MAP;
+    bool m = screen == MAP && !lock.locked;
     if (m) {
       overMap(g, 0, 0, g.W, 34, 0);
     }
@@ -546,6 +549,20 @@ class App {
   std::string friendState(const Friend &f);
   void pickUntil(uint32_t num);
   void drawShare(Gfx &g);
+  std::string code_, codeTitle_, codeHint_, codeSays_;
+  std::function<std::string(const std::string &)> codeDone_;                            // returns what is wrong, or ""
+  int forgot_ = 0;                                      // how often "erase" was said on the lock screen
+  uint32_t darkAt_ = 0, lockDrawn_ = 0;
+  void bigClock(Gfx &g);
+  void keypad(Gfx &g, int y, bool on, std::function<void()> done);
+  void lockTick();
+  std::string codeWrong();
+  void drawLock(Gfx &g);
+  void askCode(const char *title, const char *hint, std::function<std::string(const std::string &)> done);
+  void drawCode(Gfx &g);
+  void newCode();
+  void withCode(std::function<void()> then);
+  void drawPasscode(Gfx &g);
   void drawFriend(Gfx &g);
   void drawWords(Gfx &g);
   bool rawNames_ = false;                               // also show Meshtastic's own names
@@ -572,5 +589,6 @@ class App {
 #include "screens_view.h"
 #include "screens_gps.h"
 #include "screens_share.h"
+#include "screens_lock.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

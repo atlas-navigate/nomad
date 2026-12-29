@@ -67,7 +67,7 @@ export B
   echo "route_pairs route_pairs.cpp"                       # for compare_routes.py
   for t in test_*.cpp; do
     libs=""
-    [[ $t == test_seal.cpp || $t == test_update.cpp ]] && libs="-lcrypto"
+    [[ $t == test_seal.cpp || $t == test_update.cpp || $t == test_lock.cpp ]] && libs="-lcrypto"
     [[ $t == test_card.cpp ]] && libs="-pthread"
     [[ $t == test_houses.cpp ]] && libs="-lz -pthread"
     echo "${t%.cpp} $t $libs"

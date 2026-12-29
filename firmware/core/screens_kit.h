@@ -323,6 +323,8 @@ inline void App::drawMore(Gfx &g) {
     case S_FLAGS: drawFlags(g); break;
     case S_WORDS: drawWords(g); break;
     case S_SHARE: drawShare(g); break;
+    case S_LOCK: drawPasscode(g); break;
+    case S_CODE: drawCode(g); break;
     case S_FRIEND: drawFriend(g); break;
     case PLACES: drawPlaces(g); break;
     case ENTRY: drawEntry(g); break;

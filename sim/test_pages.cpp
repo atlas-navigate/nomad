@@ -96,6 +96,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 60000; i++) {
       int what = rnd() % 100;
       a.ms += rnd() % 400;
+      if (a.lock.locked && rnd() % 100 == 0) {           // somebody who knows it
+        a.lock.save = {};
+        a.lock.locked = false;
+      }
       if (what < 80) {
         a.tap(rnd() % 480, 40 + rnd() % 760);
       } else if (what < 95) {

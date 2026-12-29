@@ -12,6 +12,7 @@
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/net_sockets.h>
+#include <mbedtls/pkcs5.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/ssl.h>
 #include <atomic>
@@ -375,6 +376,13 @@ void setup() {
   app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
+  app->lock.rnd = [] { return esp_random(); };
+  app->lock.hash = [](const std::string &code, const uint8_t *salt, uint8_t *out) { mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const uint8_t *)code.data(), code.size(), salt, 16, 10000, 32, out); };
+  app->lock.onSave = [] { return prefs.putBytes("lock", &app->lock.save, sizeof app->lock.save) == sizeof app->lock.save; };
+  LockSave kept;
+  if (prefs.getBytes("lock", &kept, sizeof kept) == sizeof kept) {
+    app->lock.load(kept);
+  }
   updateBegin();
   takBegin();
   app->places.load(takKept("/places"));
@@ -482,7 +490,7 @@ void loop() {
   } else if (p) { bool was = screenOn; wake(); if (!down) { down = true; moved = held = !was; downAt = ms; sx = tx = x; sy = ty = y; } else { if (!moved && abs(x - sx) + abs(y - sy) > 14) moved = true; if (moved && !held) app->drag(x - tx, y - ty); else if (!moved && !held && ms - downAt > 650) held = true, app->longPress(x, y); tx = x; ty = y; } } else if (down) { down = false; if (!moved && !held) app->tap(sx, sy); }
   app->lit = screenOn;
   app->tick(); if (screenOn && (app->power.empty ? ms - idleAt > 10000 : !app->nav.active && app->set.screenSecs && ms - idleAt > app->set.screenSecs * 1000u)) { screenOn = false; board_p4_backlight(false); saveMessages(); saveBattery(); }           // the map stays lit while navigating
-  if (screenOn) {
+  if (screenOn || app->lock.locked) {                    // the lock screen is drawn in the dark too, so that lighting up never shows the page before
     drawScreen(*app, ms);
   }
   reportStatus(ms);

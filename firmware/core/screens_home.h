@@ -115,8 +115,7 @@ inline void App::bigIcon(Gfx &g, int k, float x, float y, Color c) {
       arc(x - 5, y + 4, 9, 1.3f, 3.4f, 2.4f);
   }
 }
-inline void App::drawHome(Gfx &g) {
-  g.picture(back_.wall.data());
+inline void App::bigClock(Gfx &g) {
   char t[24], half[4] = "";
   if (now) {
     clock(now, t, 24);
@@ -141,6 +140,10 @@ inline void App::drawHome(Gfx &g) {
   } else {
     g.textC(g.W / 2, 150, "The time comes from GPS, ATLAS or Wi-Fi", F16, TXT);
   }
+}
+inline void App::drawHome(Gfx &g) {
+  g.picture(back_.wall.data());
+  bigClock(g);
   int y = 196;
   if (nav.active && nav.nextStep < nav.steps.size()) {
     char far[20], what[160];

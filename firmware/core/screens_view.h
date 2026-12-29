@@ -3,7 +3,7 @@
 namespace nomad {
 constexpr int VIEW_TOP = 32, KEYS_TALL = 240;
 inline bool App::busy() const {                         // ATLAS never comes up in the middle of these
-  return nav.active || (screen != HOME && screen != MAP && screen != MSGS && screen != PEOPLE && screen != ATLAS && screen != VIEW) || ms - touchedMs_ < 3000;
+  return lock.locked || nav.active || (screen != HOME && screen != MAP && screen != MSGS && screen != PEOPLE && screen != ATLAS && screen != VIEW) || ms - touchedMs_ < 3000;
 }
 inline bool App::viewKeys() const { return viewNews_.field && question_.empty() && set.atlasTold; }
 inline void App::viewTick() {
@@ -18,7 +18,7 @@ inline void App::viewTick() {
   if (viewAsk_ && (!online || screen == VIEW || ms - viewAsk_ > 120000)) {
     viewAsk_ = 0;
   }
-  view_->show(lit && (screen == VIEW || (viewAsk_ && !busy())));
+  view_->show(lit && !lock.locked && (screen == VIEW || (viewAsk_ && !busy())));
 
   const AtlasView::News n = view_->news();
   if (n.ready != viewNews_.ready || n.field != viewNews_.field) {
@@ -70,6 +70,9 @@ inline void App::viewTick() {
 }
 // Raw touches. Returns true when they belong to ATLAS's page.
 inline bool App::finger(int x, int y, bool down) {
+  if (lock.locked) {
+    return false;
+  }
   if (down) {
     touchedMs_ = ms;
   }
