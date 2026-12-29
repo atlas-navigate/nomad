@@ -1,0 +1,41 @@
+partdown 3
+part "Mesh radio" {
+  use front = part("front_shell.part")
+  material "Electronics" (density: 0.0018 g/mm3)
+  color "#2f3f4d"
+  bought
+  designation "Heltec WiFi LoRa 32 V4, 863 to 928 MHz, headers left off"
+  mass 15 g
+  // Sizes are from Heltec's V4.3.1 datasheet drawing. It stands on its USB end: pointed antenna end up, screen cover forward.
+  param cover: length = 5.5 mm in 4..6.5 mm "MEASURE: screen cover above the board"
+  param under: length = 3.6 mm in 2.5..4.2 mm "MEASURE: plugs below the board"
+  let y1 = front.radio_y
+  // zt is the USB end. Everything is measured up from it.
+  let cx = front.radio_x
+  let zt = front.radio_low
+  sketch board_plan on xz(-y1) {
+    outline = polygon([[cx - 10.54 mm, zt], [cx - 12.7 mm, zt + 2.16 mm], [cx - 12.7 mm, zt + 47.88 mm], [cx - 8.89 mm, zt + 47.88 mm], [cx - 5.08 mm, zt + 51.69 mm], [cx + 5.08 mm, zt + 51.69 mm], [cx + 8.89 mm, zt + 47.88 mm], [cx + 12.7 mm, zt + 47.88 mm], [cx + 12.7 mm, zt + 2.16 mm], [cx + 10.54 mm, zt]])
+    pins = repeat(circle(d: 1 mm), at: grid(center: [cx, zt + 25.05 mm], count: [2, 18], step: [22.86 mm, 2.54 mm]))
+    plate = outline - pins
+  }
+  board = extrude(board_plan, 1.6 mm)
+  sketch cover_plan on board.front { outline = rect(18.6 mm, 33 mm, center: [cx, zt + 31.38 mm], corner: 1.6 mm) }
+  screen_cover = extrude(cover_plan, cover)
+  sketch usb_plan on board.front { outline = rect(8.94 mm, 7.4 mm, center: [cx, zt + 2.7 mm]) }
+  usb = extrude(usb_plan, 3.2 mm)
+  sketch keys_plan on board.front { keys = repeat(rect(3 mm, 4.4 mm), at: [[cx + 7.9 mm, zt + 3.5 mm], [cx - 7.9 mm, zt + 3.5 mm]]) }
+  keys = extrude(keys_plan, 2 mm)
+  sketch ipex_plan on board.front { outline = circle(d: 2.8 mm, center: [cx, zt + 50 mm]) }
+  ipex = extrude(ipex_plan, 2.4 mm)
+  // Battery and solar plugs at the USB end, and the GPS plug at the other. The last two stay empty.
+  sketch plugs_plan on board.back { sockets = rect(7 mm, 4.2 mm, center: [-cx - 4.5 mm, zt + 3.1 mm]) + rect(7 mm, 4.2 mm, center: [-cx + 4.5 mm, zt + 3.1 mm]) + rect(15 mm, 4.8 mm, center: [-cx, zt + 40.8 mm]) }
+  plugs = extrude(plugs_plan, under)
+  sketch chip_plan on board.back { outline = rect(7 mm, 5.4 mm, center: [-cx - 3.5 mm, zt + 34.6 mm]) }
+  chip = extrude(chip_plan, 1.8 mm)
+  color screen_cover "#1f262d"
+  color usb "#c3c6c8"
+  color ipex "#d6b04a"
+  color plugs "#ece9df"
+  color keys "#c3c6c8"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

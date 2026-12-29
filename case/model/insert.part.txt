@@ -1,0 +1,17 @@
+partdown 3
+part "M3 heat-set insert" {
+  param outer_d: length = 4 mm in 3.8..4.6 mm "Width over the knurls"
+  param length: length = 6 mm in 4..6 mm "Length of the insert"
+  // rough: the set doesn't publish a hole size.
+  param hole_d: length = 3.6 mm in 3.2..4.2 mm "MEASURE: hole it melts into (try 0.4 under its width)"
+  material "360 brass"
+  color "#d6b04a"
+  bought
+  designation "M3 x {length:mm} x {outer_d:mm} brass heat-set insert (in the Preciva 360-piece M3 set)"
+  // Two knurled bands with a groove between them, which the melted plastic grips.
+  sketch half_plan on xz {
+    half = polygon([[1.51 mm, 0], [outer_d / 2, 0], [outer_d / 2, -0.42 * length], [outer_d / 2 - 0.25 mm, -0.46 * length], [outer_d / 2 - 0.25 mm, -0.56 * length], [outer_d / 2, -0.6 * length], [outer_d / 2, -0.88 * length], [outer_d / 2 - 0.25 mm, -0.92 * length], [outer_d / 2 - 0.25 mm, -length], [1.51 mm, -length]])
+  }
+  insert = revolve(half_plan, axis: y)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

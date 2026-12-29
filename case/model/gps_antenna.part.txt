@@ -1,0 +1,23 @@
+partdown 3
+part "GPS antenna" {
+  use front = part("front_shell.part")
+  material "ABS"
+  color "#4c5056"
+  bought
+  designation "Waveshare Q23 helical GPS antenna, L1/L2/L5, SMA male, 23 x 56 mm"
+  // rough: Waveshare doesn't list the weight.
+  mass 20 g
+  param tall: length = 56 mm in 40..62 mm "MEASURE: antenna height"
+  // rough: Waveshare's drawing shows a flat base with the nut inside it, and gives no depth.
+  param nut_deep: length = 0 mm in 0..0.8 mm "MEASURE: how far the brass nut sits inside the base"
+  let wide = front.sky_d
+  // It screws onto the GPS board's own socket. 5.3 mm of an SMA socket goes inside the nut when it is tight.
+  let z0 = front.gps_low + 57 mm - 5.3 mm - nut_deep
+  let x0 = front.sky_x
+  let r = wide / 2
+  sketch profile on xz(-front.sky_y) {
+    half = polygon([[x0 + 3.2 mm, z0], [x0 + r - 0.3 mm, z0], [x0 + r, z0 + 0.3 mm], [x0 + r, z0 + tall - 2 mm], [x0 + r - 0.6 mm, z0 + tall - 0.8 mm], [x0 + r - 2 mm, z0 + tall], [x0, z0 + tall], [x0, z0 + 9 mm], [x0 + 3.2 mm, z0 + 9 mm]])
+  }
+  radome = revolve(profile, axis: y, at: x0)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

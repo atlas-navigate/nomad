@@ -1,0 +1,17 @@
+partdown 3
+part "M3 screw" {
+  param length: length = 18 mm in 12..20 mm "Length under the head"
+  // rough: the set doesn't publish its head size. 3 mm is the standard M3 socket cap head.
+  param head_h: length = 3 mm in 1.6..3.4 mm "MEASURE: height of the head"
+  param head_d: length = 5 mm in 4.6..5.6 mm "MEASURE: width of the head"
+  material "Steel" (density: 0.00785 g/mm3)
+  color "#b4b8bc"
+  bought
+  designation "M3 x {length:mm} hex socket cap screw (in the Preciva 360-piece M3 set)"
+  // Drawn with a plain shank, just under 3 mm, in place of the thread.
+  sketch half_plan on xz { half = polygon([[0, head_h], [head_d / 2 - 0.3 mm, head_h], [head_d / 2, head_h - 0.3 mm], [head_d / 2, 0], [1.48 mm, 0], [1.48 mm, -length + 0.4 mm], [1.08 mm, -length], [0, -length]]) }
+  screw = revolve(half_plan, axis: y)
+  sketch socket_plan on xy(head_h) { outline = ngon(6, across: 2.5 mm) }
+  socket = cut(socket_plan, depth: head_h / 2)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -1,0 +1,23 @@
+partdown 3
+part "Screen: roads" {
+  use board = part("screen_board.part")
+  material "Screen picture" (density: 0.001 g/mm3)
+  color "#56667a"
+  bought
+  designation ""
+  mass 0.01 g
+  // Only a picture of what the lit screen shows. There is nothing to buy or make.
+  sketch small_roads_plan on xz(board.sy + 0.02 mm) {
+    clip = rect(board.view_w, 74.6 mm, center: [0, board.vz + 9.48 mm])
+    lines = stroke([[-28.08 mm, board.vz + 20.36 mm], [24.45 mm, board.vz + 20.36 mm]], width: 0.7 mm) + stroke([[-28.08 mm, board.vz + 12.4 mm], [24.45 mm, board.vz + 12.4 mm]], width: 0.7 mm) + stroke([[-14.16 mm, board.vz + 44.46 mm], [-14.16 mm, board.vz - 28.08 mm]], width: 0.7 mm) + stroke([[-28.08 mm, board.vz + 0.94 mm], [24.45 mm, board.vz + 1.17 mm]], width: 0.7 mm) + stroke([[-28.08 mm, board.vz - 6.44 mm], [24.45 mm, board.vz - 6.08 mm]], width: 0.7 mm) + stroke([[7.72 mm, board.vz + 20.36 mm], [7.72 mm, board.vz - 20.59 mm]], width: 0.7 mm) + stroke([[15.91 mm, board.vz + 20.36 mm], [15.91 mm, board.vz - 20.59 mm]], width: 0.7 mm) + stroke([[-21.06 mm, board.vz + 12.4 mm], [-21.06 mm, board.vz - 6.44 mm]], width: 0.7 mm) + stroke([[4.68 mm, board.vz + 29.25 mm], [4.68 mm, board.vz + 12.4 mm]], width: 0.7 mm)
+    outline = lines & clip
+  }
+  small_roads = extrude(small_roads_plan, 0.03 mm)
+  sketch roads_plan on xz(board.sy + 0.03 mm) {
+    clip = rect(board.view_w, 74.6 mm, center: [0, board.vz + 9.48 mm])
+    lines = stroke([[-28.08 mm, board.vz - 13.57 mm], [28.08 mm, board.vz - 13.22 mm]], width: 1.2 mm) + stroke([[-25.74 mm, board.vz + 46.8 mm], [-25.74 mm, board.vz - 28.08 mm]], width: 1.2 mm) + stroke([[-7.02 mm, board.vz + 46.8 mm], [-7.02 mm, board.vz - 28.08 mm]], width: 1.2 mm) + stroke([[-28.08 mm, board.vz + 28.31 mm], [28.08 mm, board.vz + 28.43 mm]], width: 1.2 mm) + stroke([[-28.08 mm, board.vz - 20.59 mm], [28.08 mm, board.vz - 20.59 mm]], width: 1.2 mm) + stroke([[24.45 mm, board.vz + 46.8 mm], [24.45 mm, board.vz - 1.17 mm]], width: 1.2 mm) + stroke([[0.0, board.vz + 46.8 mm], [0.0, board.vz - 28.08 mm]], width: 1.2 mm) + stroke([[8.42 mm, board.vz - 20.59 mm], [18.72 mm, board.vz - 28.08 mm]], width: 1.2 mm)
+    outline = lines & clip
+  }
+  roads = extrude(roads_plan, 0.03 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

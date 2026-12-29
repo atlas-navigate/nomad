@@ -1,0 +1,18 @@
+partdown 3
+part "Antenna jack" {
+  use front = part("front_shell.part")
+  material "360 brass"
+  color "#d6b04a"
+  bought
+  designation "SMA female bulkhead to IPEX (U.FL) lead, 50 to 100 mm, at least 13 mm of thread"
+  mass 4 g
+  let y0 = front.mid_y
+  let wall_in = front.in_top - 1.2 mm
+  sketch thread_plan on xy(wall_in - 2.05 mm) { outline = circle(d: 6.2 mm, center: [front.mesh_x, y0]) }
+  barrel = extrude(thread_plan, 15.3 mm)
+  sketch hex_plan on xy(wall_in - 2.05 mm) { outline = move(turn(ngon(6, across: 8 mm), 30 deg), by: [front.mesh_x, y0]) }
+  hex = extrude(hex_plan, 2 mm)
+  sketch tail_plan on xy(wall_in - 2 mm) { outline = circle(d: 3.4 mm, center: [front.mesh_x, y0 + 0.2 mm]) }
+  tail = extrude(tail_plan, 2.7 mm, down: true)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

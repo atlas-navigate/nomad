@@ -1,0 +1,63 @@
+partdown 3
+part "Back shell" {
+  use front = part("front_shell.part")
+  use insert = part("insert.part")
+  material "PETG"
+  color "#70757c"
+  made by print(walls: 5, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+
+  param cell_w: length = 67.6 mm in 61..68 mm "Width of the battery space"
+  let depth = front.depth
+  let floor_y = front.cell_floor
+  let in_x = front.in_x
+  let mid_z = front.mid_z
+  let lz = front.lever_z
+  let screws = mirrored([[front.screw_x, front.screw_low], [front.screw_x, front.screw_high]], across: y)
+
+  // A deep shell for the battery, which lies flat on its floor behind the boards.
+  sketch plan on xz(-depth) { outline = rect(front.width, front.height, center: [0, mid_z], corner: 7 mm) }
+  tub = extrude(plan, depth - front.seam_y)
+  back_bevel = chamfer(edges(tub.back, tub.sides), 2.4 mm)
+  sketch hollow_plan on tub.front { outline = rect(2 * in_x, front.in_top - front.side_wall, center: [0, (front.in_top + front.side_wall) / 2], corner: 4.6 mm) }
+  hollow = cut(hollow_plan, depth: floor_y - front.seam_y)
+  // A step round the rim that the board tray drops into. The front shell's rim holds the tray down.
+  sketch step_plan on tub.front {
+    all = rect(front.width - 2.8 mm, 128.2 mm - 1.4 mm, center: [0, (128.2 mm + 1.4 mm) / 2], corner: 1.2 mm)
+    corners = repeat(rect(12 mm, 14 mm), at: mirrored([[36.6 mm, 4.4 mm]], across: y))
+    control = rect(4 mm, 12.4 mm, center: [-in_x - 2 mm, lz])
+    outline = all - corners - control
+  }
+  tray_step = cut(step_plan, depth: front.mid_t + 0.1 mm)
+  // Walls that keep the battery centred, stop it sliding up, and carry the tray. Leads and the cut-out's wires have the space below it.
+  sketch wall_plan on hollow.floor {
+    sides = repeat(rect(1.6 mm, 116.4 mm), at: mirrored([[cell_w / 2 + 0.8 mm, 71.2 mm]], across: y))
+    top = rect(cell_w + 3.2 mm, 1.6 mm, center: [0, 129.4 mm])
+    webs = repeat(rect(in_x + 1 mm - cell_w / 2 - 1 mm, 1.6 mm), at: mirrored([[(in_x + 1 mm + cell_w / 2 + 1 mm) / 2, 30 mm], [(in_x + 1 mm + cell_w / 2 + 1 mm) / 2, 70 mm], [(in_x + 1 mm + cell_w / 2 + 1 mm) / 2, 110 mm]], across: y))
+    stops = repeat(rect(8 mm, 1.4 mm), at: mirrored([[27 mm, 10.2 mm]], across: y))
+    outline = sides + top + webs + stops
+  }
+  cell_walls = extrude(wall_plan, floor_y - front.mid_back)
+  // The rest of the GPS antenna's well, solid down to the floor.
+  let wx = front.sky_x
+  let wy = front.sky_y
+  sketch well_plan on xy(front.well_low) { outline = (circle(r: front.well_out, center: [wx, wy]) + rect(2 * front.well_out, floor_y + 0.5 mm - wy, center: [wx, (floor_y + 0.5 mm + wy) / 2])) & rect(60 mm, floor_y + 0.5 mm - front.seam_y, center: [wx, (floor_y + 0.5 mm + front.seam_y) / 2]) }
+  well = extrude(well_plan, front.height - front.well_low)
+  sketch bore_plan on xy(front.height + 1 mm) { outline = circle(r: front.well_r, center: [wx, wy]) }
+  well_bore = cut(bore_plan, depth: front.height + 1 mm - front.well_floor)
+  sketch socket_plan on xy(front.well_floor + 1 mm) { outline = circle(r: 7 mm, center: [wx, wy]) }
+  well_gap = cut(socket_plan, depth: 4 mm)
+  // Plug that closes the open end of the switch slot.
+  sketch plug_plan on tub.front { outline = rect(1.6 mm, 5.8 mm, center: [-in_x - 0.8 mm, lz]) + rect(0.85 mm, front.cover_len + 2 mm, center: [-front.width / 2 + 0.52 mm, lz]) }
+  slot_plug = extrude(plug_plan, front.seam_y - front.lever_y - 3.2 mm)
+
+  // Corner posts that hold the brass inserts, trimmed to fit inside the front shell.
+  sketch boss_plan on hollow.floor { outline = repeat(circle(d: front.post_d), at: screws) & rect(front.width - 2.8 mm, front.height - 2.8 mm, center: [0, mid_z], corner: 5.6 mm) }
+  bosses = extrude(boss_plan, floor_y - front.boss_top)
+  // Holes the inserts melt into from the inside, with room below for melted plastic and the screw's tip.
+  let hole_deep = 9 mm
+  insert_holes = hole(bosses.end.near([front.screw_x + 0.1 mm, front.boss_top, front.screw_low]), at: screws, d: insert.hole_d, countersink_d: insert.hole_d + 0.7 mm, depth: hole_deep)
+  frame insert_seats = axis(insert_holes, at: bosses.end.near([front.screw_x + 2.7 mm, front.boss_top, front.screw_low]))
+  frame print_bed = place(tub.back, at: [0, mid_z])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

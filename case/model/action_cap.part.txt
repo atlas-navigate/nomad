@@ -1,0 +1,25 @@
+partdown 3
+part "Action button" {
+  use front = part("front_shell.part")
+  use board = part("screen_board.part")
+  material "PETG"
+  color "#565b61"
+  made by print(walls: 3, infill: 100, layer: 0.12 mm)
+  or made by print(process: "SLS"), material "PA12"
+  param proud: length = 1.2 mm in 0.8..2 mm "Sticks out by"
+  // Reaches the board's own BOOT button through a post on the battery divider.
+  let y = front.button_y
+  let z = front.action_z
+  let x0 = front.key_wall
+  // The flange that stops it falling out. It sits in a pocket, so the glass slides past it.
+  sketch flange_plan on yz(x0 - 1.5 mm) { outline = rect(7.4 mm, 8 mm, center: [y, z], corner: 1 mm) }
+  flange = extrude(flange_plan, 1.45 mm)
+  sketch stem_plan on yz(x0 - 1 mm) { outline = rect(5 mm, 8 mm, center: [y, z], corner: 2.2 mm) }
+  stem = extrude(stem_plan, front.width / 2 - x0 + 1 mm + proud)
+  soft = chamfer(edges(stem.end, stem.sides), 0.6 mm)
+  sketch dimple_plan on stem.end { dimple = circle(d: 2.8 mm, center: [y, z]) }
+  dimple = cut(dimple_plan, depth: 0.4 mm)
+  frame push = place(origin: [x0, y, z], z: [-1, 0, 0], x: [0, 1, 0])
+  frame print_bed = place(flange.left, at: [-y, z])
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -1,0 +1,18 @@
+partdown 3
+part "Screen: panels" {
+  use board = part("screen_board.part")
+  material "Screen picture" (density: 0.001 g/mm3)
+  color "#11161c"
+  bought
+  designation ""
+  mass 0.01 g
+  // Only a picture of what the lit screen shows. There is nothing to buy or make.
+  sketch panel_plan on xz(board.sy + 0.03 mm) {
+    low = rect(board.view_w, 18.95 mm, center: [0, board.vz - 37.32 mm])
+    status = rect(board.view_w, 4.21 mm, center: [0, board.vz + 44.69 mm])
+  }
+  panel = extrude(panel_plan, 0.06 mm)
+  sketch dot_in_plan on xz(board.sy + 0.09 mm) { inner = circle(d: 5.6 mm, center: [0.0, board.vz - 9.24 mm]) }
+  dot_inner = extrude(dot_in_plan, 0.03 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

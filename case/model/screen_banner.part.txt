@@ -1,0 +1,13 @@
+partdown 3
+part "Screen: banner" {
+  use board = part("screen_board.part")
+  material "Screen picture" (density: 0.001 g/mm3)
+  color "#0c3d57"
+  bought
+  designation ""
+  mass 0.01 g
+  // Only a picture of what the lit screen shows. There is nothing to buy or make.
+  sketch banner_plan on xz(board.sy + 0.04 mm) { top = rect(53.35 mm, 13.81 mm, center: [0, board.vz + 34.75 mm], corner: 2 mm) }
+  banner = extrude(banner_plan, 0.06 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

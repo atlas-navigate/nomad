@@ -1,0 +1,21 @@
+partdown 3
+part "Radio switch" {
+  use front = part("front_shell.part")
+  material "Switch" (density: 0.0025 g/mm3)
+  color "#c4c7c9"
+  bought
+  designation "SS12D00G3 slide switch, 3 mm lever"
+  mass 0.6 g
+  // why: set 1 mm in from the wall, which leaves room for the cover's inner flange.
+  let x0 = -front.in_x
+  let y = front.lever_y
+  let z = front.lever_z
+  sketch plan on yz(x0 + 1 mm) { outline = rect(3.7 mm, 8.6 mm, center: [y, z], corner: 0.3 mm) }
+  body = extrude(plan, 3.5 mm)
+  sketch lever_plan on body.left { outline = rect(1.6 mm, 2 mm, center: [-y, z + front.lever_shift]) }
+  lever = extrude(lever_plan, 3 mm)
+  sketch pin_plan on body.right { pins = repeat(rect(0.4 mm, 0.6 mm), at: [[y, z - 2.5 mm], [y, z], [y, z + 2.5 mm]]) }
+  pins = extrude(pin_plan, 3 mm)
+  color lever "#4f545a"
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

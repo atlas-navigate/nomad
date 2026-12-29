@@ -1,0 +1,28 @@
+{
+ "v": 1,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-21T22:10:00Z"
+ },
+ "title": "NOMAD mesh phone, 10,000 mAh",
+ "units": "metric",
+ "couldInjure": true,
+ "suggest": [
+  {
+   "title": "Try it",
+   "about": "Navigate and message on the trail"
+  },
+  {
+   "title": "Build it",
+   "about": "Print the case and wire the boards"
+  },
+  {
+   "title": "Compare antennas",
+   "about": "Estimate: range by antenna length"
+  },
+  {
+   "title": "Estimate runtime",
+   "about": "Hours by screen and GPS use"
+  }
+ ]
+}

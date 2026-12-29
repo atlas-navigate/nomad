@@ -1,0 +1,14 @@
+partdown 3
+part "Antenna jack nut" {
+  use front = part("front_shell.part")
+  material "360 brass"
+  color "#d6b04a"
+  bought
+  designation ""
+  mass 0.6 g
+  let y0 = front.mid_y
+  // Comes with the antenna jack.
+  sketch nut_plan on xy(front.height + 0.05 mm) { outline = move(turn(ngon(6, across: 8 mm), 30 deg), by: [front.mesh_x, y0]) - circle(d: 6.3 mm, center: [front.mesh_x, y0]) }
+  nut = extrude(nut_plan, 2 mm)
+  frame home = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
