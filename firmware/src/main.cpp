@@ -179,6 +179,10 @@ static void loadChoices() {
   c.accent = prefs.getUChar("accent", c.accent);
   c.gpsSystems = prefs.getUChar("gnss", c.gpsSystems);
   c.gpsMove = prefs.getUChar("gpsmove", c.gpsMove);
+  c.chessLevel = std::min<uint8_t>(prefs.getUChar("chess", c.chessLevel), A_FRIEND);
+  c.checkersLevel = std::min<uint8_t>(prefs.getUChar("checkers", c.checkersLevel), A_FRIEND);
+  c.snakeBest = prefs.getUShort("snake", 0);
+  c.flappyBest = prefs.getUShort("flappy", 0);
   c.zone = prefs.getUChar("zone", 0);
   app->night = prefs.getBool("night", true);
   app->st.hour24 = prefs.getBool("hour24", false);
@@ -195,6 +199,10 @@ static void saveChoices() {
   prefs.putUChar("accent", c.accent);
   prefs.putUChar("gnss", c.gpsSystems);
   prefs.putUChar("gpsmove", c.gpsMove);
+  prefs.putUChar("chess", c.chessLevel);
+  prefs.putUChar("checkers", c.checkersLevel);
+  prefs.putUShort("snake", c.snakeBest);
+  prefs.putUShort("flappy", c.flappyBest);
   prefs.putUChar("zone", c.zone);
   prefs.putBool("night", app->night);
   prefs.putBool("hour24", app->st.hour24);
@@ -376,6 +384,15 @@ void setup() {
   app->onBatteryEmpty = batteryEmpty;
   app->onSettings = saveChoices;
   app->onReset = eraseEverything;
+  static TaskHandle_t thinker = nullptr;                // the computer player. The lowest priority, so that radio and network go first
+  xTaskCreatePinnedToCore([](void *) {
+    for (;;) {
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      const uint32_t began = millis(), positions = app->think();
+      Serial.printf("game: %u positions in %u ms\n", unsigned(positions), unsigned(millis() - began));
+    }
+  }, "games", 24576, nullptr, 1, &thinker, 0);
+  app->onThink = [] { xTaskNotifyGive(thinker); };
   app->lock.rnd = [] { return esp_random(); };
   app->lock.hash = [](const std::string &code, const uint8_t *salt, uint8_t *out) { mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const uint8_t *)code.data(), code.size(), salt, 16, 10000, 32, out); };
   app->lock.onSave = [] { return prefs.putBytes("lock", &app->lock.save, sizeof app->lock.save) == sizeof app->lock.save; };

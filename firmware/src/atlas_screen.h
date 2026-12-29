@@ -198,7 +198,7 @@ static void drawScreen(nomad::App &app, uint32_t ms) {
     app.viewPainted = jpegRows;
   } else {
     const bool view = app.screen == nomad::App::VIEW && !app.lock.locked;
-    if (!app.dirty || ms - drawn < (view ? 30u : 60u)) {
+    if (!app.dirty || ms - drawn < (view || app.quick() ? 30u : 60u)) {
       return;
     }
     app.viewPainted = 0;

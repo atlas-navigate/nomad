@@ -89,9 +89,9 @@ inline void App::bigIcon(Gfx &g, int k, float x, float y, Color c) {
       g.circle(x, y + 4, 2, SOFT);
       break;
     case 24:                                            // where I am: a pin
-      g.circle(x, y - 3, 8, c);
-      g.polygon({{x - 7.2f, y + .5f}, {x + 7.2f, y + .5f}, {x, y + 12}}, {3}, c);
-      g.circle(x, y - 3, 3, SOFT);
+      g.circle(x, y - 4, 10.5f, c);
+      g.polygon({{x - 9.5f, y + .5f}, {x + 9.5f, y + .5f}, {x, y + 15}}, {3}, c);
+      g.circle(x, y - 4, 4, SOFT);
       break;
     case 25:                                            // games: a controller
       g.round(x - 17, y - 9, 34, 20, 10, c);
@@ -186,7 +186,7 @@ inline void App::drawHome(Gfx &g) {
     wide("Software", up.running() ? "Updating" : "Update available", [this] { open(S_UPDATE); });
   }
   struct Tile { const char *name; int icon; Screen to; };
-  static const Tile TILES[] = {{"Calculator", 12, CALC}, {"Scanner", 13, SCAN}, {"GPS", 28, GPS}, {"Share location", 24, S_SHARE}, {"Settings", 14, SETTINGS}};
+  static const Tile TILES[] = {{"Calculator", 12, CALC}, {"Scanner", 13, SCAN}, {"GPS", 28, GPS}, {"Games", 25, GAMES}, {"Share location", 24, S_SHARE}, {"Settings", 14, SETTINGS}};
   constexpr int COUNT = sizeof(TILES) / sizeof(TILES[0]), ACROSS = 3, WIDE = (456 - 8 * (ACROSS - 1)) / ACROSS;
   const int rows = (COUNT + ACROSS - 1) / ACROSS;
   const int h = std::min(124, (bar_ - 6 - y - 8 * (rows - 1)) / rows), top = bar_ - 8 - rows * h - 8 * (rows - 1);

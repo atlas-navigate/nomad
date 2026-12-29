@@ -12,6 +12,7 @@
 #include "look.h"
 #include "mesh_client.h"
 #include "friends.h"
+#include "games.h"
 #include "lock.h"
 #include "places.h"
 #include "plain_words.h"
@@ -35,13 +36,15 @@ struct Choices {
   bool atlasTold = false;                               // the person has read whose radio ATLAS's page uses
   uint8_t look = 0, accent = 0;                         // LOOKS and ACCENTS in look.h
   uint8_t gpsSystems = GPS_USUAL, gpsMove = 0;          // in ublox.h
+  uint8_t chessLevel = VERY_EASY, checkersLevel = VERY_EASY;                          // thinker.h, or A_FRIEND
+  uint16_t snakeBest = 0, flappyBest = 0;
 };
 class App {
  public:
   Router &R; Navigator nav; TileMap &map; MeshClient &mesh; Fix fix; Status st; bool dirty = true; uint32_t now = 0, ms = 0;       // now = utc seconds, ms = running milliseconds; the main loop keeps both fresh
   std::function<void(bool)> onAtlasPair; std::function<void()> onAtlasForget; std::function<void(const char *)> onTurn;    // a turn is coming up
   Compass compass; Facing face; std::function<void(bool)> onL5; bool useL5 = true;
-  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, S_SHARE, S_FRIEND, S_LOCK, S_CODE, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
+  enum Screen : uint8_t { MAP, SEARCH, MSGS, CHAT, PEOPLE, ATLAS, GPS, PLACES, HOME, SETTINGS, S_WIFI, S_NETWORK, S_ATLAS, S_RADIO, S_CHANNEL, S_QR, S_ADVANCED, S_SECTION, S_SAVE, S_DISPLAY, S_TIME, S_BATTERY, S_ABOUT, S_LICENSES, S_RESET, CALC, CALC_PAST, SCAN, SCAN_ITEM, SCAN_HELP, S_CHIP, S_UPDATE, S_TAK, S_LOOK, S_FLAGS, S_WORDS, S_SHARE, S_FRIEND, S_LOCK, S_CODE, GAMES, GAME_SETUP, CHESS, CHECKERS, SNAKE, FLAPPY, VIEW, ENTRY, CHOOSE, CONFIRM } screen = MAP; bool night = true;
   App(Router &r, TileMap &m, MeshClient &c) : R(r), nav(r), map(m), mesh(c) { view.zoom = 13; }
   View view; bool follow = true;
   Choices set; std::function<void()> onSettings, onReset; RadioConfig *radio = nullptr; WifiManager *wifi = nullptr;
@@ -74,13 +77,13 @@ class App {
     if (ms - turnedMs_ > 200) turned(); return done;
   }
   void turned() { float d = face.update(ms, fix, compass); if ((d < 0) != (shown_ < 0) || (d >= 0 && fabs(turnAngle(shown_, d)) > 4)) { shown_ = d; turnedMs_ = ms; if (screen == MAP) dirty = true; } }
-  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); viewTick(); findTick(); lockTick(); }
+  void tick() { if (nav.active && !nav.complete) { nav.loadMore(200); dirty = true; } if (toastOn_ && ms - toastAt_ > 4000) toastOn_ = false, dirty = true; wifiTick(); radioTick(); scanTick(); viewTick(); findTick(); lockTick(); gameTick(); }
   void go(Point to, const char *name) { if (!fix.valid) { toast("Waiting for GPS"); return; } snprintf(pend_, 96, "%s", name); if (!nav.start(pt(fix), fix.course, to, pend_)) { toast("No road route to there"); return; } spoken_ = -1; follow = true; view.zoom = 16; screen = MAP; pin_.on = false; dirty = true; }
   bool finding() const { return finding_; }
   void open(Screen s) { trail_.push_back({screen, scroll_}); screen = s; scroll_ = 0; dirty = true; }
   void toast(const char *s) { snprintf(toast_, 80, "%s", s); toastOn_ = true; toastAt_ = ms; dirty = true; }
   void action() { if (lock.locked) return; if (screen == MAP) follow = true, pin_.on = false; else screen = MAP, trail_.clear(); dirty = true; }                         // the lower side button
-  void drag(int dx, int dy) { if (lock.locked) return; if (screen == MAP) { View v = scene(); double la, lo; TileMap::unproject(v, v.r.x + v.r.w * v.ax - dx, v.r.y + v.r.h * v.ay - dy, la, lo); view = v; view.lat = la; view.lon = lo; follow = false; dirty = true; } else scroll_ = std::max(0, scroll_ + (screen == CHAT ? dy : -dy)), dirty = true; }
+  void drag(int dx, int dy) { if (lock.locked) return; if (screen == SNAKE) { swipe(dx, dy); return; } if (screen == MAP) { View v = scene(); double la, lo; TileMap::unproject(v, v.r.x + v.r.w * v.ax - dx, v.r.y + v.r.h * v.ay - dy, la, lo); view = v; view.lat = la; view.lon = lo; follow = false; dirty = true; } else scroll_ = std::max(0, scroll_ + (screen == CHAT ? dy : -dy)), dirty = true; }
   void pinch(float dz) { if (lock.locked) return; view.zoom = std::clamp(view.zoom + dz, 4.0, 19.0); dirty = true; }                                 // ATLAS's range: 4 to 19
   void tap(int x, int y) { for (size_t i = hits_.size(); i-- > 0;) if (hits_[i].r.has(x, y)) { auto f = hits_[i].f; f(); dirty = true; return; } }
   void longPress(int x, int y) {
@@ -103,6 +106,12 @@ class App {
   void stopSharing();
   Lock lock;                                            // while it is locked, nothing but drawLock() is drawn or can be touched
   void lockNow();
+  std::function<void()> onThink;                        // wake the background task that calls think(). Without it, the computer thinks right here
+  uint32_t think() {                                    // returns how many positions it looked at
+    mind_.run();
+    return mind_.nodes;
+  }
+  bool quick() const;                                   // a game that needs more pictures a second
 
  private:
   friend struct Pages;                                  // the simulator, which takes a picture of every page
@@ -563,6 +572,41 @@ class App {
   void newCode();
   void withCode(std::function<void()> then);
   void drawPasscode(Gfx &g);
+  Match<Chess> chess_;
+  Match<Checkers> checkers_;
+  Mind mind_;
+  Snake snake_;
+  Flappy flappy_;
+  bool setupChess_ = true, second_ = false;             // second_: the person plays the side that doesn't begin
+  uint32_t askedAt_ = 0, overAt_ = 0, flapOverAt_ = 0;
+  int swipeX_ = 0, swipeY_ = 0;
+  uint32_t swipeMs_ = 0;
+  void gameTick();
+  void turnBar(Gfx &g);
+  static void pieceArt(Gfx &g, int x, int y, int piece, bool chess);
+  static void birdArt(Gfx &g, float x, float y, float tilt);
+  void drawGames(Gfx &g);
+  void drawSetup(Gfx &g);
+  template <class G> void drawMatch(Gfx &g, Match<G> &m);
+  template <class G> void touchBoard(Match<G> &m, int q);
+  void overBox(Gfx &g, int y, const char *title, int score, int best, uint32_t overAt, std::function<void()> again);
+  void drawSnake(Gfx &g);
+  void drawFlappy(Gfx &g);
+  void swipe(int dx, int dy) {                          // Snake: a turn for every 22 pixels in one direction
+    if (ms - swipeMs_ > 250) {
+      swipeX_ = swipeY_ = 0;
+    }
+    swipeMs_ = ms;
+    swipeX_ += dx;
+    swipeY_ += dy;
+    if (std::max(abs(swipeX_), abs(swipeY_)) >= 22) {
+      const bool across = abs(swipeX_) > abs(swipeY_);
+      snake_.turn(across ? (swipeX_ > 0 ? 1 : -1) : 0, across ? 0 : (swipeY_ > 0 ? 1 : -1));
+      swipeX_ = swipeY_ = 0;
+      dirty = true;
+    }
+  }
+  void option(Gfx &g, const std::string &name, const std::string &about, bool chosen, std::function<void()> f);
   void drawFriend(Gfx &g);
   void drawWords(Gfx &g);
   bool rawNames_ = false;                               // also show Meshtastic's own names
@@ -590,5 +634,6 @@ class App {
 #include "screens_gps.h"
 #include "screens_share.h"
 #include "screens_lock.h"
+#include "screens_games.h"
 #include "screens_settings.h"
 #include "screens_radio.h"

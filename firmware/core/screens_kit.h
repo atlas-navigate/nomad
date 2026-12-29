@@ -249,34 +249,37 @@ inline void App::drawEntry(Gfx &g) {
 }
 
 // ---------------------------------------------------------------- choosing
+// One of several choices, with a mark in front of the chosen one.
+inline void App::option(Gfx &g, const std::string &name, const std::string &text, bool chosen, std::function<void()> f) {
+  const std::vector<std::string> about = text.empty() ? std::vector<std::string>() : wrap(text, F13, g.W - 100);
+  const int h = 56 + int(about.size()) * F13.line;
+  if (y_ + h > 60 && y_ < pageEnd_) {
+    joinCard(g, h);
+    g.ring(42, y_ + 28, 9, 2, chosen ? ACCENT : DIM);
+    if (chosen) {
+      g.circle(42, y_ + 28, 5, ACCENT);
+    }
+    g.textFit(66, y_ + 16, g.W - 100, name.c_str(), F16, TXT);
+    for (size_t l = 0; l < about.size(); l++) {
+      g.text(66, y_ + 42 + int(l) * F13.line, about[l].c_str(), F13, DIM);
+    }
+    pageHit({12, y_, g.W - 24, h}, std::move(f));
+  }
+  y_ += h;
+  joined_ = y_;
+}
 inline void App::drawChoose(Gfx &g) {
   page(g, pick_.title.c_str());
   if (!pick_.note.empty()) {
     note(g, pick_.note);
   }
   for (size_t i = 0; i < pick_.items.size(); i++) {
-    auto &it = pick_.items[i];
-    int v = it.second;
-    const std::vector<std::string> about = i < pick_.about.size() && !pick_.about[i].empty() ? wrap(pick_.about[i], F13, g.W - 100) : std::vector<std::string>();
-    const int h = 56 + int(about.size()) * F13.line;
-    if (y_ + h > 60 && y_ < pageEnd_) {
-      joinCard(g, h);
-      g.ring(42, y_ + 28, 9, 2, v == pick_.now ? ACCENT : DIM);
-      if (v == pick_.now) {
-        g.circle(42, y_ + 28, 5, ACCENT);
-      }
-      g.textFit(66, y_ + 16, g.W - 100, it.first.c_str(), F16, TXT);
-      for (size_t l = 0; l < about.size(); l++) {
-        g.text(66, y_ + 42 + int(l) * F13.line, about[l].c_str(), F13, DIM);
-      }
-      pageHit({12, y_, g.W - 24, h}, [this, v] {
-        auto f = pick_.done;
-        back();
-        f(v);
-      });
-    }
-    y_ += h;
-    joined_ = y_;
+    const int v = pick_.items[i].second;
+    option(g, pick_.items[i].first, i < pick_.about.size() ? pick_.about[i] : "", v == pick_.now, [this, v] {
+      auto f = pick_.done;
+      back();
+      f(v);
+    });
   }
   endPage(g);
 }
@@ -323,6 +326,12 @@ inline void App::drawMore(Gfx &g) {
     case S_FLAGS: drawFlags(g); break;
     case S_WORDS: drawWords(g); break;
     case S_SHARE: drawShare(g); break;
+    case GAMES: drawGames(g); break;
+    case GAME_SETUP: drawSetup(g); break;
+    case CHESS: drawMatch(g, chess_); break;
+    case CHECKERS: drawMatch(g, checkers_); break;
+    case SNAKE: drawSnake(g); break;
+    case FLAPPY: drawFlappy(g); break;
     case S_LOCK: drawPasscode(g); break;
     case S_CODE: drawCode(g); break;
     case S_FRIEND: drawFriend(g); break;

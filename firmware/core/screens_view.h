@@ -101,6 +101,12 @@ inline bool App::finger(int x, int y, bool down) {
       return false;                                     // it began somewhere else
     }
     pressed_ = true;
+    if (screen == FLAPPY && flappy_.alive && y >= Flappy::TOP && y < bar_) {                 // at once, not when the finger leaves
+      flappy_.flap();
+      finger_ = 2;
+      dirty = true;
+      return true;
+    }
     if (screen != VIEW || !view_ || !viewNews_.ready || !set.atlasTold || !question_.empty() || v < 0 || v >= viewTall_) {
       return false;
     }

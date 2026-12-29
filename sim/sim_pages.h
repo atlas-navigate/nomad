@@ -647,6 +647,84 @@ struct Pages {                                          // a friend of App, so i
     all("position_extras");
     go(App::S_WORDS);
     all("words");
+    {                                                   // the games
+      go(App::GAMES);
+      all("games");
+      a.open(App::GAME_SETUP);
+      all("games_setup");
+      a.chess_.begin(A_FRIEND, 0);
+      auto put = [&](int from, int to) {
+        go(App::CHESS);
+        a.touchBoard(a.chess_, from);
+        a.touchBoard(a.chess_, to);
+      };
+      for (auto &m : {std::pair<int, int>{12, 28}, {52, 36}, {6, 21}, {57, 42}, {5, 26}, {61, 34}, {10, 18}, {62, 45}, {11, 27}, {36, 27}}) {
+        put(m.first, m.second);
+      }
+      a.chess_.against = EASY;
+      a.touchBoard(a.chess_, 21);
+      all("chess");
+      a.chess_.now.load("rnb1kbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2");
+      a.chess_.now.b[59] = 0;
+      a.chess_.now.b[39] = -Chess::QUEEN;
+      a.chess_.now.side = 0;
+      a.chess_.against = HARD;
+      a.chess_.end = Match<Chess>::WON;
+      a.chess_.path.clear();
+      a.chess_.last = {59, 39, 0};
+      all("chess_over");
+      a.checkers_.begin(MEDIUM, 0);
+      a.checkers_.moved = false;
+      for (int i = 0; i < 64; i++) {
+        a.checkers_.now.b[i] = 0;
+      }
+      for (int i : {0, 2, 4, 9, 11, 18, 20}) {
+        a.checkers_.now.b[i] = 1;
+      }
+      for (int i : {27, 45, 43, 54, 61, 63, 47}) {
+        a.checkers_.now.b[i] = -1;
+      }
+      a.checkers_.now.b[38] = 2;
+      a.checkers_.now.b[34] = -2;
+      go(App::CHECKERS);
+      all("checkers");
+      a.snake_.begin(3);
+      a.snake_.body.clear();
+      for (int i = 0; i < 16; i++) {
+        a.snake_.body.push_back({int8_t(i < 6 ? 12 - i : i < 11 ? 7 : i - 3), int8_t(i < 6 ? 8 : i < 11 ? 3 + i : 13)});
+      }
+      a.snake_.score = 13;
+      a.snake_.started = true;
+      a.set.snakeBest = 21;
+      go(App::SNAKE);
+      all("snake");
+      a.snake_.alive = false;
+      a.overAt_ = 1;
+      all("snake_over");
+      a.flappy_.begin(9);
+      a.flappy_.started = true;
+      for (uint32_t t = 1000; t < 6200 && a.flappy_.alive; t += 16) {
+        a.flappy_.tick(t);
+        int gap = 300;
+        for (auto &w : a.flappy_.walls) {
+          if (w.x > 40) {
+            gap = w.gap;
+            break;
+          }
+        }
+        if (a.flappy_.y > gap + 20 && a.flappy_.speed > -50) {
+          a.flappy_.flap();
+        }
+      }
+      a.set.flappyBest = 17;
+      go(App::FLAPPY);
+      all("flappy");
+      a.chess_ = {};
+      a.checkers_ = {};
+      a.snake_ = {};
+      a.flappy_ = {};
+      a.set.snakeBest = a.set.flappyBest = 0;
+    }
     {                                                   // the passcode
       a.lock.rnd = [] { return 7u; };
       a.lock.onSave = [] { return true; };
@@ -717,7 +795,10 @@ struct Pages {                                          // a friend of App, so i
       go(App::PEOPLE);
       shot("people_sharing");
       go(App::MAP);
+      const double zoom = a.view.zoom;
+      a.view.zoom = 14.4;
       shot("map_friend");
+      a.view.zoom = zoom;
       a.friends.list.clear();
       a.mesh.nodes = were;
     }

@@ -128,6 +128,7 @@ inline void App::askCode(const char *title, const char *hint, std::function<std:
   }
 }
 inline void App::drawCode(Gfx &g) {
+  scroll_ = 0;
   page(g, codeTitle_.c_str());
   g.noClip();
   g.textC(g.W / 2, 112, codeHint_.c_str(), F16, DIM);
