@@ -9,11 +9,16 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 <td align="center"><img src="screens/nav.png" width="200" alt="Turn-by-turn directions at night"><br><sub>Directions</sub></td>
 <td align="center"><img src="screens/messages.png" width="200" alt="List of mesh conversations"><br><sub>Messages</sub></td>
 <td align="center"><img src="screens/atlas_messages.png" width="200" alt="Atlas's own Messages page on NOMAD"><br><sub>Atlas's screen on NOMAD</sub></td>
+</tr><tr>
+<td align="center"><img src="screens/share.png" width="200" alt="List of the people, channels and teams that can see where you are"><br><sub>Share my location</sub></td>
+<td align="center"><img src="screens/chess.png" width="200" alt="A game of chess against NOMAD"><br><sub>Chess</sub></td>
+<td align="center"><img src="screens/colors.png" width="200" alt="Four backgrounds and six highlight colors to choose from"><br><sub>Your colors</sub></td>
+<td align="center"><img src="screens/lock.png" width="200" alt="Lock screen with the time and a keypad"><br><sub>Passcode</sub></td>
 </tr></table>
 
 <sub>All pictures are drawn by NOMAD's real screen code on a PC, with made-up people and networks. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
-- [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [Atlas](#atlas), [ATAK](#atak), [Scanner](#scanner), [calculator](#calculator), [settings](#settings)
+- [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [sharing your location](#share-my-location), [Atlas](#atlas), [ATAK](#atak), [Scanner](#scanner), [calculator](#calculator), [games](#games), [settings](#settings), [passcode](#passcode)
 - [The hardware](#the-hardware)
 - [Deploy it: firmware, radio and map card](#deploy-it)
 - [What has been tested](#what-has-been-tested)
@@ -23,10 +28,10 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 
 **Getting around**
 
-- The five tabs at the bottom open Home, Map, Messages, People and ATLAS. Home also has the Calculator, Scanner, GPS and compass, and Settings.
+- The five tabs at the bottom open Home, Map, Messages, People and ATLAS. Home also has the Calculator, Scanner, GPS, Games, Share location and Settings.
 - **The lower side button (Action) always goes back to the map**, from anywhere. On the map it moves back to where you are.
 - The bar at the top shows the time, GPS accuracy, mesh radio, Atlas or Wi-Fi, and battery.
-- The screen turns off by itself, but not during directions. Touch it to wake it: that first touch does nothing else.
+- The screen turns off by itself, but not during directions. Touch it to wake it: that first touch does nothing else. With a [passcode](#passcode), NOMAD also locks.
 - The slide switch turns the mesh radio on and off. Everything else keeps working without it.
 
 ### Map and directions
@@ -86,6 +91,24 @@ Directions need a GPS position, so start outside. Searching and saving work with
 - **Go to** at the top of a conversation starts directions to that person, if they share their position.
 
 The keyboard's **123** key has numbers, and **#+=** has more signs.
+
+### Share my location
+
+<table><tr>
+<td align="center"><img src="screens/share.png" width="200" alt="List of the people, channels and teams that can see where you are"><br><sub>Who can see me</sub></td>
+<td align="center"><img src="screens/share_until.png" width="200" alt="For 1 hour, until midnight, until I stop it, or stop sharing"><br><sub>For how long</sub></td>
+<td align="center"><img src="screens/map_friend.png" width="200" alt="A friend who shares their position, on the map"><br><sub>A friend (BASE) on the map</sub></td>
+</tr></table>
+
+**Share location** on Home shows everybody who can see where you are: people, channels and ATAK. **Stop sharing with everyone** ends all of it at once. There are two ways to share with chosen people only:
+
+- **A friend with a NOMAD:** pick the person, and for how long: 1 hour, until midnight, or until you stop it. Up to eight people. Each message is locked with that person's own key, so nobody else can read it. If your radio doesn't have the key yet, NOMAD sends nothing and says so.
+- **Friends with any other Meshtastic radio:** tap **Make a Friends group**. NOMAD makes a private channel with a new key and shows a code that your friends scan with the Meshtastic app. Everyone in the group sees you.
+
+A friend gets your position every 15 minutes, and sooner when you move, but at most every 2 minutes. When you stop, their NOMAD removes your pin.
+
+- **A private friend does not switch your channels off.** The list warns you in orange when a channel that strangers can read still shows where you are. Tap it to change that.
+- Others can always see *that* your radio sends something to a friend's radio, but not what.
 
 ### Atlas
 
@@ -149,6 +172,24 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 
 **GPS and compass** shows how exact your position is. Set up the compass once, away from metal: the page guides you through three steps. Then the arrow on the map turns with you while you stand still.
 
+### Games
+
+<table><tr>
+<td align="center"><img src="screens/games.png" width="200" alt="Chess, checkers, Snake and Flappy"><br><sub>Games</sub></td>
+<td align="center"><img src="screens/games_setup.png" width="200" alt="Choosing the level and the color"><br><sub>Four levels</sub></td>
+<td align="center"><img src="screens/chess.png" width="200" alt="A game of chess against NOMAD"><br><sub>Chess</sub></td>
+<td align="center"><img src="screens/checkers.png" width="200" alt="A game of checkers against NOMAD"><br><sub>Checkers</sub></td>
+</tr><tr>
+<td align="center"><img src="screens/snake.png" width="200" alt="The snake on its way to the next dot"><br><sub>Snake</sub></td>
+<td align="center"><img src="screens/flappy.png" width="200" alt="A bird between two pillars"><br><sub>Flappy</sub></td>
+</tr></table>
+
+- **Chess and checkers** have the full rules. Play against NOMAD, or against a friend on the same screen. Before each game you choose how good NOMAD is: **Very easy**, **Easy**, **Medium** or **Hard**. Touch a piece, and dots show where it can go. **Take back** undoes your last move.
+- **Checkers** has the American rules: who can jump must jump.
+- **Snake:** swipe to steer. **Flappy:** touch to fly. NOMAD keeps your best scores.
+
+Directions go on during a game: the next turn appears over it, and the side button goes to the map. An unfinished game of chess or checkers waits for you until NOMAD is switched off.
+
 ### Settings
 
 <table><tr>
@@ -156,14 +197,39 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 <td align="center"><img src="screens/wifi.png" width="200" alt="Wi-Fi networks nearby"><br><sub>Wi-Fi</sub></td>
 <td align="center"><img src="screens/radio.png" width="200" alt="Mesh radio settings"><br><sub>Mesh radio</sub></td>
 <td align="center"><img src="screens/radio_saved.png" width="200" alt="Radio settings saved and checked"><br><sub>Saved and checked</sub></td>
+</tr><tr>
+<td align="center"><img src="screens/gps_settings.png" width="200" alt="GPS settings: how you move and which satellites to use"><br><sub>GPS</sub></td>
+<td align="center"><img src="screens/advanced.png" width="200" alt="All radio settings, by subject"><br><sub>All mesh settings</sub></td>
+<td align="center"><img src="screens/words.png" width="200" alt="List that explains words such as channel and callsign"><br><sub>What words mean</sub></td>
+<td align="center"><img src="screens/colors.png" width="200" alt="Four backgrounds and six highlight colors to choose from"><br><sub>Colors</sub></td>
 </tr></table>
 
 - **Wi-Fi:** join any 2.4 GHz network with a password or without. NOMAD works without Wi-Fi.
-- **Mesh radio:** your name, region, channels and the rest. Tap **Save to the radio**: the radio restarts, and NOMAD reads everything back to check it. Every radio on your mesh needs the same region, speed and channel key. Settings that would cut the radio off are locked.
+- **Mesh radio:** your name, region, channels, and how many hops a message may take. Tap **Save to the radio**: the radio restarts, and NOMAD reads everything back to check it. Every radio on your mesh needs the same region, speed and channel key.
+- **Mesh radio, All settings:** how often your position goes out and what goes with it, and everything else. 149 of the radio's 201 settings can be changed, each with a plain name and an explanation. The other 52 are locked, with the reason next to them: they would cut the radio off, need extra current that nobody has measured yet, need a ham license, or are the radio's identity. NOMAD also shows Meshtastic's own name for each setting, so that guides on the internet still help.
+- **GPS and compass:** how you move (walking, by car, by boat and so on), the second GPS signal, and which countries' satellites to use.
+- **What do these words mean?** explains hop, channel, dBm, MQTT and others.
+- **Display, Colors:** four backgrounds and six highlight colors.
 - **Transmit power stays between 1 and 22 dBm**, because of the mesh switch.
 - **Battery:** charge and time left are estimates from the voltage. They get better after the battery has been used from full to nearly empty once. NOMAD also warns when the voltage is too high (above 4.4 V). NOMAD can't switch the charger off, so unplug USB then.
 - **Software update** shows the version NOMAD has and installs a newer one: see [Updating later](#updating-later).
 - **Reset** erases what NOMAD saved. It does not touch the mesh radio or the map card.
+
+### Passcode
+
+<table><tr>
+<td align="center"><img src="screens/lock.png" width="200" alt="Lock screen with the time and a keypad"><br><sub>Locked</sub></td>
+<td align="center"><img src="screens/lock_wait.png" width="200" alt="The lock screen after too many wrong tries"><br><sub>After wrong tries</sub></td>
+<td align="center"><img src="screens/passcode.png" width="200" alt="Passcode settings"><br><sub>Settings, Passcode</sub></td>
+</tr></table>
+
+Set 4 to 8 digits under **Settings, Passcode**. NOMAD then locks when it starts and when the screen turns off: at once, or after 1, 5 or 15 minutes. It stays open during directions, because the screen stays on. The lock screen shows how many new messages there are, but not what they say.
+
+After five wrong tries you have to wait: 30 seconds, then 1, 5 and 15 minutes. Switching NOMAD off and on doesn't shorten that.
+
+**If you forget it,** the only way in is **Forgot the passcode?** on the lock screen. It asks twice and then erases what NOMAD saved: settings, messages and places.
+
+> **What a passcode can't do:** it keeps out people who pick NOMAD up. It does not stop somebody who opens it and reads its memory with a computer, because that memory is not encrypted. The mesh radio inside is a device of its own: it keeps its name, channels and keys, also after NOMAD was erased. The map card is not locked either.
 
 ## The hardware
 
@@ -357,7 +423,7 @@ For whoever looks after this project. Releases are made and signed on your own P
 
 ## What has been tested
 
-As of 26 December 2026.
+As of 29 December 2026, version 1.4.0.
 
 ### Tested on a PC
 
@@ -374,6 +440,11 @@ Run `sim/run_all.sh` to repeat these. It runs NOMAD's real code against simulate
 | Directions | Simulated drives with 4 m of GPS noise and a forced detour. No false reroutes with the car 13 m beside the mapped road |
 | Mesh wire protection | Random switching of the radio's power. The wire is let go within 0.4 s, also in the middle of a message |
 | Messages and radio settings | Against Meshtastic's official Python library. A locked setting or a power above 22 is never sent |
+| Settings in plain words | Every radio setting, section and choice has a plain name and an explanation, and no abbreviation is left unexplained |
+| Sharing your location | Two simulated NOMADs and a stranger: only the chosen friend gets the position. Open, fake, repeated and changed messages are refused, as is a friend whose key changed. The messages are also compared with Meshtastic's official library |
+| Passcode | Every touch, drag, button and pop-up while locked, and ATLAS's screen. The waits after a restart. The passcode itself is in nothing that NOMAD saves |
+| Chess and checkers | The number of possible moves in six chess positions and nine depths of checkers, against published numbers. NOMAD against itself: each level beats the one below it, Hard against Medium with 93% of the points. 36,000 random touches |
+| Colors | Text can be read in all 24 combinations |
 | Wi-Fi, clock, battery, calculator, compass, Scanner | Simulated networks, discharge curves, sensors and radio packets |
 | Message sealing | RFC 8439, and random messages against OpenSSL |
 | Link with ATLAS | Against the real ATLAS app: changed Wi-Fi, changed address, an impostor |
@@ -396,6 +467,9 @@ Nothing yet.
 - Whether a little current leaks into the Heltec while it is off, and what NOMAD draws.
 - Battery percentage and time left on a real battery.
 - Saved places after a power cut on the real chip, and holding a finger on the real touch screen.
+- How smooth the new look and the games are on the real chip, how long NOMAD thinks about a move, and how good Hard is there. The chip is much slower than a PC.
+- Sharing between two real NOMADs, and the passcode after a power cut.
+- The choice of satellites on the real GPS board.
 - An update over Wi-Fi and the way back from a bad one, on the real chip and from the real GitHub.
 - A real ATAK phone, and the TAK Server that the US government publishes.
 - The update of the Wi-Fi and Bluetooth chip, and drones that use long-range Bluetooth.
@@ -410,7 +484,7 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 | `case/` | STL files, print set (3MF), the assembly (STEP), and the editable 3D model in `case/model/` |
 | `renders/`, `screens/` | Pictures of the phone, and its real screens drawn by the firmware code |
 | `hardware/` | Wiring drawings (schematic, positions on the boards, polarity checks: PDF, SVG, PNG) and parts list (CSV) |
-| `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, ATAK, updates, screens. Tested on a PC |
+| `firmware/core/` | Portable code: routing, directions, map, messages, sharing, passcode, games, ATLAS link, ATAK, updates, screens. Tested on a PC |
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
 | `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |

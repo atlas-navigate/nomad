@@ -58,6 +58,8 @@ Nothing is connected but USB. No card, no GPS, no Heltec, no battery.
 4. Press the lower side button (Action). The map page opens.
 5. Settings, Display: change the brightness. Leave it for a minute: the screen turns off. A touch turns it on again and does nothing else.
 
+6. Settings, Display, Colors: try each background and highlight color. Then drag a long page, such as Settings, What do these words mean?. Note whether it follows your finger or lags behind.
+
 If colors are swapped (orange looks blue), note it and go on.
 
 ## 3. The mesh wire, before the Heltec is connected
@@ -109,6 +111,8 @@ This matters most. NOMAD's wire into the Heltec has no resistor, so it must be l
 5. GPS and compass shows the accuracy. Outside it should fall below 10 ft.
 
 If it stays `silent`: unplug USB, check that both links are cut through, and swap the two data wires. Then plug in and measure 3.3 V again, at the module.
+
+6. Settings, GPS and compass: switch **China (BeiDou)** off. The number of satellites drops, and the position comes back within a minute or two. Unplug USB, plug it in again and look: the choice is still there. Then switch it on again.
 
 ## 6. Compass
 
@@ -175,13 +179,41 @@ Then send a message to a second Meshtastic radio, and one back.
 5. Tap **Where to?** and type `main street springfield il`. The list must keep up with your typing: note it if a letter takes longer than about half a second.
 6. Hold your finger on the map. A pin and a card appear. Save it as Home, unplug USB, and plug it in again. Home must still be on the map and under Where to?.
 
-## 13. ATLAS
+## 13. Games
+
+No other parts are needed.
+
+1. Flappy and Snake: they must move evenly, and Flappy must react as soon as the finger comes down.
+2. Chess, **Hard**: play five moves. Each answer must come within about two seconds, and the screen must react to touches meanwhile. After each move the serial port prints a line such as `game: 60000 positions in 1500 ms`. Note the first number: on a PC it is about 2 million, and Hard plays better the higher it is.
+3. Start directions, then open a game. The next turn must appear over it, and the position must stay up to date.
+
+## 14. Passcode
+
+1. Settings, Passcode: set one. Note how long NOMAD needs after the last digit. It should be well under a second.
+2. Let the screen turn off and touch it. The lock screen must appear at once, without a glimpse of the page before.
+3. Unplug USB and plug it in again: it must be locked.
+4. Type five wrong passcodes, then unplug USB during the wait and plug it in again. The wait must start again.
+5. While it is locked, press the side button. Nothing may open.
+6. On a NOMAD with nothing worth keeping: **Forgot the passcode?**, and erase. It must start as if new, and the mesh radio must still have its name.
+
+## 15. Sharing between two NOMADs
+
+Needs two complete NOMADs with working mesh radios on the same channel.
+
+1. On both, open People and wait until each shows the other.
+2. On the first: Share location, **A friend with a NOMAD**, and pick the second one, for 1 hour. If it says that your radio doesn't have the key yet, leave both on near each other.
+3. The second must show the first one's pin on its map within a few minutes, and the first must say **Arrived**.
+4. A third Meshtastic radio on the same channel must **not** get this position. To be sure, first set every channel under **Who can see me** to share nothing.
+5. **Stop sharing** on the first. The pin must leave the second one's map.
+6. **Make a Friends group**, scan the code with the Meshtastic app on another radio, and check that it shows the first NOMAD.
+
+## 16. ATLAS
 
 Later, when ATLAS is within reach: see [LATER.md](LATER.md). Pairing and the Wi-Fi handoff come first, then ATLAS's screen.
 
 The picture decoder has never run. If colors on ATLAS's screen are swapped, change `JPEG_DEC_RGB_ELEMENT_ORDER_BGR` to `..._RGB` in `firmware/src/atlas_screen.h`.
 
-## 14. ATAK
+## 17. ATAK
 
 Needs a phone with ATAK on the same Wi-Fi. A TAK Server is optional.
 
@@ -193,7 +225,7 @@ Needs a phone with ATAK on the same Wi-Fi. A TAK Server is optional.
 6. When the server is connected, note both `free` numbers again. The fast memory must not keep falling.
 7. Switch the Wi-Fi router off and on. Both ways must come back by themselves.
 
-## 15. An update over Wi-Fi
+## 18. An update over Wi-Fi
 
 Needs a published release with a higher version than the one on NOMAD. The ready-to-load files have the project's key, so they can update themselves.
 
@@ -205,6 +237,6 @@ If NOMAD already has the newest version, go back to an older one first: load the
 4. Settings, messages, saved places and the map must still be there.
 5. **The way back, on purpose:** install once more, and pull the USB plug within the first minute after the restart. When power returns, the old version must start, and Settings, Software update must say that the new one did not start properly.
 
-## 16. Leave it running
+## 19. Leave it running
 
 Overnight, on USB, with everything connected. In the morning, the seconds in the status line show that it never restarted, and both `free` numbers should be about what they were after the first minute.
