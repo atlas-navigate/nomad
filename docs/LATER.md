@@ -7,6 +7,7 @@ As of 26 December 2026. The software is finished and tested on a PC. What is lef
 Nothing has run on real hardware yet, so expect some fixes. **Use USB power, with the battery unplugged.**
 
 - [ ] Get a microSD card marked A1, 64 GB because of the house numbers, and write the map to it: [MAP_CARD.md](MAP_CARD.md).
+- [ ] Before printing the case: get a position outdoors with the SparkFun NEO-F10N board and its antenna at 3.3 V, and measure the parts listed in [HARDWARE.md](HARDWARE.md).
 - [ ] First power-on, from step 1 of [BRINGUP.md](BRINGUP.md).
 - [ ] Add one part at a time: map card, GPS, compass, Heltec, then Wi-Fi and Bluetooth. Measure the wire to the Heltec before connecting it.
 - [ ] Measure speed, memory and power use, and fix what turns up.

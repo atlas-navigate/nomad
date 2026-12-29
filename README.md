@@ -14,6 +14,7 @@ A slim handheld for maps, turn-by-turn directions and Meshtastic messages, with 
 <sub>All pictures are drawn by NOMAD's real screen code on a PC, with made-up people and networks. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
 - [How to use it](#how-to-use-it): [map and directions](#map-and-directions), [messages](#messages-and-people), [Atlas](#atlas), [ATAK](#atak), [Scanner](#scanner), [calculator](#calculator), [settings](#settings)
+- [The hardware](#the-hardware)
 - [Deploy it: firmware, radio and map card](#deploy-it)
 - [What has been tested](#what-has-been-tested)
 - [What is in this folder](#what-is-in-this-folder)
@@ -164,13 +165,24 @@ Brackets, percent and a history: tap **History** and then a line to use it again
 - **Software update** shows the version NOMAD has and installs a newer one: see [Updating later](#updating-later).
 - **Reset** erases what NOMAD saved. It does not touch the mesh radio or the map card.
 
+## The hardware
+
+<table><tr>
+<td align="center"><img src="renders/nomad_front.png" width="250" alt="The phone from the front, with a flat top and the mesh antenna"><br><sub>Front</sub></td>
+<td align="center"><img src="renders/nomad_inside_labelled.png" width="380" alt="Inside the phone with the back plate off and every part named"><br><sub>Inside, from the back</sub></td>
+</tr></table>
+
+A printed case of 148.2 x 78 x 28.8 mm holds the screen board, a Heltec V4 mesh radio, a SparkFun NEO-F10N GPS board and an accelerometer and compass board. The GPS uses two bands, which helps between tall buildings. Its antenna is hidden under the top.
+
+**Nobody has built it yet.** What to buy, how to wire and print it, and what to check first: [docs/HARDWARE.md](docs/HARDWARE.md).
+
 ## Deploy it
 
 This puts the software on a NOMAD, from nothing to a working map. You need:
 
 | | |
 |---|---|
-| Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [schematic](hardware/NOMAD_schematic.pdf) |
+| Hardware | The parts in [hardware/NOMAD_BOM.csv](hardware/NOMAD_BOM.csv), wired as in the [schematic](hardware/NOMAD_schematic.pdf). Read [docs/HARDWARE.md](docs/HARDWARE.md) first |
 | Map card | A 64 GB microSD card marked A1, and a card reader. The map with its house numbers takes 31.5 GB. A larger card works too |
 | Cable | USB-C, one that carries data |
 | Computer | Windows, Mac or Linux for the firmware and the card. **Making the map image needs Linux** |
@@ -390,13 +402,13 @@ The full guide is the "NOMAD build guide" document. This folder holds the files 
 |---|---|
 | `case/` | STL files, print set (3MF) and the assembly (STEP) |
 | `renders/`, `screens/` | Pictures of the phone, and its real screens drawn by the firmware code |
-| `hardware/` | Wiring schematic (PDF, SVG) and parts list (CSV) |
+| `hardware/` | Wiring schematic (PDF, SVG, PNG) and parts list (CSV) |
 | `firmware/core/` | Portable code: routing, directions, map, messages, ATLAS link, ATAK, updates, screens. Tested on a PC |
 | `firmware/src/`, `firmware/lib/` | The part that touches real hardware. It compiles for the ESP32-P4, but **has not run on one yet** |
 | `firmware/ready-to-load/` | The compiled firmware for the Waveshare board, one file for each chip version |
 | `card-tools/` | Makes the map card. `build_us_card.sh all` builds the whole US from fresh data |
 | `dist/` | The finished US map card image, its checksum, contents and license. Not in git: 31.5 GB |
-| `docs/` | [First power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [what is left to do](docs/LATER.md) |
+| `docs/` | [The hardware](docs/HARDWARE.md), [first power-on](docs/BRINGUP.md), [writing the map card](docs/MAP_CARD.md), [what is left to do](docs/LATER.md) |
 | `atlas/` | Patch for Atlas Control: the link with NOMAD, and ATLAS's own screen on NOMAD |
 | `tools/` | Makes, signs and publishes a new version |
 | `sim/` | Simulator and tests: `sim/run_all.sh region.osm.pbf [patched-atlas-folder]` |
